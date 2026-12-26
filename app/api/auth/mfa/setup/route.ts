@@ -119,7 +119,7 @@ export async function POST(request: Request) {
     if (body.action === "start") {
       const stored = await db.prepare("SELECT password_hash,password_salt FROM users WHERE id=?").bind(user.id).first<{ password_hash: string; password_salt: string }>();
       if (!await hasRecentPasswordProof(request, user.id) && (!stored || !body.password || !await verifyPassword(body.password, stored.password_salt, stored.password_hash))) {
-        return NextResponse.json({ error: "Teksanor girişinde kullandığınız parola eşleşmedi. ChatGPT veya e-posta parolanızı kullanmayın." }, { status: 403 });
+        return NextResponse.json({ error: "Teksanor girişinde kullandığınız parola eşleşmedi. E-posta parolanızı değil, Teksanor parolanızı kullanın." }, { status: 403 });
       }
       const secret = createTotpSecret(); const encrypted = await encryptTotpSecret(secret);
       await db.prepare(`INSERT INTO user_security(user_id,mfa_setup_secret,mfa_setup_expires_at) VALUES (?,?,datetime('now','+10 minutes'))

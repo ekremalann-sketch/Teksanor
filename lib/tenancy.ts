@@ -75,7 +75,7 @@ export async function requireOrganization(request: Request, user: AppUser) {
     tasks: "tasks", "work-orders": "work-orders", assets: "assets", "asset-types": "assets", maintenance: "maintenance",
     "field-visits": "field-visits", procurement: "procurement", customers: "crm", employees: "hr",
     risks: "risks", automations: "automations", agents: "agents", uploads: "files", users: "users",
-    organization: "company", service: "work-orders",
+    organization: "company", service: "work-orders", hakedis: "payments",
   };
   if (modules[segment]) await requireModuleAccess(user, organization, modules[segment],
     ["GET", "HEAD"].includes(request.method) ? "view" : "edit");

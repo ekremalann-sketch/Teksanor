@@ -56,12 +56,13 @@ const ACTIVITY_TARGET: Record<string, string> = {
   department_process: "/birimler", work_order: "/servis", field_visit: "field-visits", task: "tasks", project: "projects", risk: "risks",
   procurement_request: "procurement", employee: "hr", customer: "crm", customer_interaction: "crm", asset: "assets", maintenance_plan: "maintenance",
   payment_record: "payments", expense: "expenses", automation_rule: "automations", user: "users", attachment: "files", organization_profile: "company",
+  hakedis_contract: "/hakedis", hakedis_report: "/hakedis",
 };
 type Activity = { id: string; full_name?: string; action: string; entity_type: string; details?: string; created_at: string };
 type FileItem = { id: string; file_name: string; content_type: string; size_bytes: number; full_name: string; created_at: string };
 type Organization = { id: string; name: string; slug: string; kind: "business" | "personal"; plan: string; subscription_status: string; trial_ends_at: string | null; membership_role: "owner" | "admin" | "member"; view_as?: boolean };
 type MemberAccess = { profile: string; jobRole: string; department: string | null; label: string; viewModules: string[]; editModules: string[] };
-type CompanyProfile = { legal_name?: string; tax_office?: string; tax_number?: string; mersis_number?: string; trade_registry_number?: string; sector?: string; phone?: string; email?: string; website?: string; address?: string; about?: string } | null;
+type CompanyProfile = { legal_name?: string; tax_office?: string; tax_number?: string; mersis_number?: string; trade_registry_number?: string; sector?: string; phone?: string; email?: string; website?: string; address?: string; about?: string; logo_data_url?: string | null; logo_mime?: string | null; brand_color?: string | null; signatory_name?: string | null; signatory_title?: string | null; bank_name?: string | null; iban?: string | null } | null;
 type DashboardData = { user: User; organization: Organization; organizations: Organization[]; profile: CompanyProfile; summaries: Summary[]; payments: Payment[]; expenses: Expense[]; attentionCount: number; activity: Activity[]; access: MemberAccess };
 type CashBalance = { id: string; account_name: string; currency: string; amount: number; note?: string; rate_used: number; rate_ready: boolean; tl_equivalent: number };
 type ManualDebt = { id: string; lender_name: string; debt_type: string; currency: string; amount: number; due_date?: string; note?: string; status: string; rate_used: number; rate_ready: boolean; tl_equivalent: number };
@@ -619,6 +620,7 @@ export default function Dashboard() {
               <button key={id} className={active === id ? "active" : ""} onClick={() => { navigate(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span></button>
             ))}
             {viewModules.includes("work-orders") && <a className="nav-link" href="/servis"><Wrench size={18} /><span>Servis masası</span></a>}
+            {viewModules.includes("payments") && <a className="nav-link" href="/hakedis"><FileSpreadsheet size={18} /><span>Hak ediş</span></a>}
             <a className="nav-link" href="/birimler"><Building2 size={18} /><span>Birimler ve süreçler</span></a>
             {viewModules.includes("work-orders") && ["owner", "company_admin", "ceo", "manager"].includes(effectiveProfile) && <>
               <a className="nav-link" href="/servis/sablonlar"><CheckSquare size={18} /><span>Form şablonları</span></a>
@@ -638,7 +640,7 @@ export default function Dashboard() {
           {active !== "overview" && <button type="button" className="mobile-panel-back" onClick={goBack} aria-label="Önceki bölüme dön"><ArrowLeft size={21} /></button>}
           <div className="topbar-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Kayıt ara..." aria-label="Kayıt ara" /></div>
           {(["owner", "company_admin"].includes(data.access?.profile || "") || data.user.role === "admin") && !viewAs && <label className="preview-select"><span className="sr-only">Rol gözünden önizle</span><select aria-label="Rol gözünden önizle" value={previewProfile ?? ""} onChange={(event) => { const next = (event.target.value || null) as AccessProfile | null; setPreviewProfile(next); const home = homeFor(next ?? ((data.access?.profile ?? "owner") as AccessProfile), data.access?.department); if (home.startsWith("#panel=")) navigate(home.slice(7)); }}><option value="">Kendi görünümüm</option>{(Object.keys(accessRules) as AccessProfile[]).filter((key) => key !== "owner" && key !== "company_admin").map((key) => <option key={key} value={key}>{accessRules[key].label} gözünden</option>)}</select></label>}
-          <div className={`live-service-state ${serviceHealth?.ok ? "healthy" : serviceHealth ? "attention" : "checking"}`} title={serviceHealth?.ok ? (serviceHealth.capabilities?.storage === "disabled" ? "Veritabanı ve şema hazır. Dosya yükleme bu demoda kapalı." : "Veritabanı, şema ve dosya alanı hazır") : "Bir servis bağımlılığı kontrol bekliyor"}><i /><span>{serviceHealth?.ok ? "Sistem hazır" : serviceHealth ? "Servis kontrolü" : "Kontrol ediliyor"}</span></div>
+          <div className={`live-service-state ${serviceHealth?.ok ? "healthy" : serviceHealth ? "attention" : "checking"}`} title={serviceHealth?.ok ? (serviceHealth.capabilities?.storage === "disabled" ? "Veritabanı ve şema hazır. Nesne depolama bağlantısı yapılandırılmadı." : "Veritabanı, şema ve dosya alanı hazır") : "Bir servis bağımlılığı kontrol bekliyor"}><i /><span>{serviceHealth?.ok ? "Sistem hazır" : serviceHealth ? "Servis kontrolü" : "Kontrol ediliyor"}</span></div>
           <div className="topbar-actions" ref={topbarActionsRef}>
             <button type="button" className={`work-button ${topbarPanel === "work" ? "active" : ""}`} title="Bana ve birimime yönlendirilen işler" aria-label="İşlerimi aç" aria-expanded={topbarPanel === "work"} onClick={toggleWork}><Inbox size={19} /><span className="work-label">İşlerim</span>{myWork && myWork.items.length > 0 && <em className={myWork.overdue ? "late" : ""}>{myWork.items.length}</em>}</button>
             <button type="button" className={topbarPanel === "notifications" ? "active" : ""} title="Bildirimler" aria-label="Bildirimleri aç" aria-expanded={topbarPanel === "notifications"} onClick={toggleNotifications}><Bell size={19} />{notificationUnread && <i />}</button>
@@ -674,7 +676,7 @@ export default function Dashboard() {
           {previewProfile && !viewAs && <div className="view-as-banner preview" role="status"><span><b>Önizleme:</b> {accessRules[previewProfile].label} gözünden menü ve ana ekran. Veriler sizin yetkinizle gösteriliyor.</span><button type="button" onClick={() => setPreviewProfile(null)}>Önizlemeyi kapat</button></div>}
           <PageHeader active={active} period={latest.period} organization={data.organization} onBack={goBack} onNew={() => { setEditingPayment(null); setModal(active === "projects" ? "project" : active === "expenses" ? "expense" : "payment"); }} onImport={() => importRef.current?.click()} onExport={() => void exportList()} exportCount={exportRows().length} canAdd={["financial", "payments", "expenses", "projects"].includes(active)} />
           <ScreenHelpBox key={active} screen={active} />
-          {(() => { const m = MENU.find((x) => x.ids.includes(active)); const tabs = m ? visibleNavigation.filter((item) => m.ids.includes(item.id)) : []; return tabs.length > 1 ? <nav className="section-tabs" aria-label={`${m!.label} bölümleri`}>{tabs.map((t) => <button key={t.id} type="button" className={active === t.id ? "on" : ""} aria-current={active === t.id ? "page" : undefined} onClick={() => navigate(t.id)}>{TAB_LABELS[t.id] ?? t.label}</button>)}{m!.key === "work" && viewModules.includes("work-orders") && <a href="/servis">Servis masası →</a>}</nav> : null; })()}
+          {(() => { const m = MENU.find((x) => x.ids.includes(active)); const tabs = m ? visibleNavigation.filter((item) => m.ids.includes(item.id)) : []; return tabs.length > 1 ? <nav className="section-tabs" aria-label={`${m!.label} bölümleri`}>{tabs.map((t) => <button key={t.id} type="button" className={active === t.id ? "on" : ""} aria-current={active === t.id ? "page" : undefined} onClick={() => navigate(t.id)}>{TAB_LABELS[t.id] ?? t.label}</button>)}{m!.key === "work" && viewModules.includes("work-orders") && <a href="/servis">Servis masası →</a>}{m!.key === "money" && viewModules.includes("payments") && <a href="/hakedis">Hak edişler →</a>}</nav> : null; })()}
           <input ref={importRef} hidden type="file" accept=".xlsx,.csv" onChange={(event) => event.target.files?.[0] && void importExcel(event.target.files[0])} />
 
           {active === "overview" && <CompanyHome data={data} organizationId={organizationId} canManage={canManage} projects={projects} tasks={tasks} workOrders={workOrders} fieldVisits={fieldVisits} procurement={procurement} risks={risks} onNavigate={navigate} />}
@@ -698,8 +700,8 @@ export default function Dashboard() {
           {active === "expenses" && <ExpensesView expenses={data.expenses} latest={latest} />}
           {active === "treasury" && treasury && <TreasuryView data={treasury} onBalance={() => setModal("balance")} onDebt={() => setModal("manualDebt")} />}
           {active === "reports" && <ReportsView summaries={data.summaries} />}
-          {active === "files" && <><p className="muted">{serviceHealth?.capabilities?.storage === "disabled" ? "Dosya yükleme bu demoda kapalı. R2 etkinleştirilmedi; diğer modüller kullanılabilir." : "Dosya depolama bağlantısı sağlık kontrolünden doğrulanır."}</p><FilesView files={files} organizationId={organizationId} onUpload={() => serviceHealth?.capabilities?.storage === "available" ? uploadRef.current?.click() : notify("Dosya yükleme şu anda kullanılamıyor; depolama bağlantısı hazır değil.")} /></>}
-          {active === "company" && <CompanyView organization={data.organization} profile={data.profile} canManage={canManage} onEdit={() => setModal("company")} />}
+          {active === "files" && <><p className="muted">{serviceHealth?.capabilities?.storage === "disabled" ? "Nesne depolama bağlantısı henüz yapılandırılmadı; diğer modüller kullanılabilir." : "Dosya depolama bağlantısı sağlık kontrolünden doğrulanır."}</p><FilesView files={files} organizationId={organizationId} onUpload={() => serviceHealth?.capabilities?.storage === "available" ? uploadRef.current?.click() : notify("Dosya yükleme şu anda kullanılamıyor; depolama bağlantısı hazır değil.")} /></>}
+          {active === "company" && <CompanyView organization={data.organization} profile={data.profile} organizationId={organizationId} canManage={canManage} onEdit={() => setModal("company")} onReload={async (msg) => { notify(msg); await load(organizationId, "company"); }} onError={setError} />}
           {active === "users" && canManage && <UsersView onAdd={() => setModal("user")} />}
           {active === "admin" && (canManage || data.user.role === "admin") && !viewAs && <AdminCenter
             canManage={canManage} platformAdmin={data.user.role === "admin"} organizationName={data.organization.name}
@@ -967,13 +969,80 @@ function FilesView({ files, organizationId, onUpload }: { files: FileItem[]; org
   return <section className="files-panel"><div className="upload-zone" onClick={onUpload}><div><Upload size={25} /></div><h3>Dosya veya görsel yükleyin</h3><p>PDF, Excel, CSV, PNG, JPG veya WebP</p><small>Dosya türü ve gerçek içeriği yükleme öncesinde kontrol edilir.</small><button className="panel-primary">Dosya seç</button></div><div className="file-list"><h3>Son belgeler</h3>{files.length ? files.map((file) => <div className="file-list-row" key={file.id}><div className="file-icon"><FileSpreadsheet size={19} /></div><span><b>{file.file_name}</b><small>{file.full_name}</small></span><div className="file-actions"><a href={`/api/uploads/${file.id}?organizationId=${encodeURIComponent(organizationId)}`} target="_blank" rel="noreferrer">{file.content_type === "application/pdf" ? "PDF indir" : "Önizle"}</a><a href={`/api/uploads/${file.id}?organizationId=${encodeURIComponent(organizationId)}&download=1`}><Download size={15} /> İndir</a></div></div>) : <EmptyState icon={Files} title="Henüz belge yüklenmedi" text="Dekont, tablo, şirket görseli ve destekleyici belgeleri burada saklayabilirsiniz." />}</div></section>;
 }
 
-function CompanyView({ organization, profile, canManage, onEdit }: { organization: Organization; profile: CompanyProfile; canManage: boolean; onEdit: () => void }) {
+function CompanyView({ organization, profile, organizationId, canManage, onEdit, onReload, onError }: { organization: Organization; profile: CompanyProfile; organizationId: string; canManage: boolean; onEdit: () => void; onReload: (msg: string) => Promise<void>; onError: (msg: string) => void }) {
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+
+  async function handleLogoUpload(file: File) {
+    setLogoBusy(true);
+    onError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/organization/logo", {
+        method: "POST",
+        headers: { "X-Organization-Id": organizationId },
+        body: form,
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "Logo yüklenemedi.");
+      await onReload("Kurumsal logo güncellendi.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Logo yüklenemedi.");
+    } finally {
+      setLogoBusy(false);
+      if (logoInputRef.current) logoInputRef.current.value = "";
+    }
+  }
+
+  async function handleLogoDelete() {
+    setLogoBusy(true);
+    onError("");
+    try {
+      const res = await fetch("/api/organization/logo", {
+        method: "DELETE",
+        headers: { "X-Organization-Id": organizationId },
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "Logo kaldırılamadı.");
+      await onReload("Kurumsal logo kaldırıldı.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Logo kaldırılamadı.");
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
   const items = [
     ["Ticari unvan", profile?.legal_name], ["Faaliyet alanı", profile?.sector], ["Vergi dairesi", profile?.tax_office],
     ["Vergi numarası", profile?.tax_number], ["MERSİS numarası", profile?.mersis_number], ["Ticaret sicil no", profile?.trade_registry_number],
+    ["Yetkili imza", [profile?.signatory_name, profile?.signatory_title].filter(Boolean).join(" · ") || undefined],
+    ["Banka / IBAN", [profile?.bank_name, profile?.iban].filter(Boolean).join(" · ") || undefined],
+    ["Kurumsal renk", profile?.brand_color || undefined],
     ["Telefon", profile?.phone], ["E-posta", profile?.email], ["İnternet sitesi", profile?.website], ["Adres", profile?.address],
   ];
-  return <section className="company-panel"><div className="company-profile-head"><div className="company-avatar"><Building2 size={30} /></div><div><span>{organization.kind === "business" ? "FİRMA PROFİLİ" : "BİREYSEL PROFİL"}</span><h2>{profile?.legal_name || organization.name}</h2><p>{profile?.about || "Profil bilgileri henüz tamamlanmadı."}</p></div>{canManage && <button className="panel-primary" onClick={onEdit}><Settings size={16} /> Bilgileri düzenle</button>}</div><div className="company-info-grid">{items.map(([label, value]) => <div key={label}><span>{label}</span><b>{value || "Henüz girilmedi"}</b></div>)}</div><div className="company-privacy"><ShieldCheck size={19} /><span><b>Şirkete özel kayıt</b>Bu bilgiler yalnızca bu çalışma alanına erişimi olan kişiler ve Teksanor platform yetkilileri tarafından görülebilir.</span></div></section>;
+  return <section className="company-panel">
+    <div className="company-profile-head">
+      <div className="company-avatar">
+        {profile?.logo_data_url
+          ? <img src={profile.logo_data_url} alt={profile.legal_name || organization.name} style={{ maxWidth: 56, maxHeight: 56, objectFit: "contain", borderRadius: 6 }} />
+          : <Building2 size={30} />}
+      </div>
+      <div>
+        <span>{organization.kind === "business" ? "FİRMA PROFİLİ" : "BİREYSEL PROFİL"}</span>
+        <h2>{profile?.legal_name || organization.name}</h2>
+        <p>{profile?.about || "Profil bilgileri henüz tamamlanmadı."}</p>
+      </div>
+      {canManage && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input ref={logoInputRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => e.target.files?.[0] && void handleLogoUpload(e.target.files[0])} />
+        <button type="button" className="outline-button" disabled={logoBusy} onClick={() => logoInputRef.current?.click()}><Upload size={15} /> {profile?.logo_data_url ? "Logoyu değiştir" : "Logo yükle"}</button>
+        {profile?.logo_data_url && <button type="button" className="outline-button" disabled={logoBusy} onClick={() => void handleLogoDelete()}><Trash2 size={15} /> Logoyu kaldır</button>}
+        <button type="button" className="panel-primary" onClick={onEdit}><Settings size={16} /> Bilgileri düzenle</button>
+      </div>}
+    </div>
+    <div className="company-info-grid">{items.map(([label, value]) => <div key={label}><span>{label}</span><b>{value || "Henüz girilmedi"}</b></div>)}</div>
+    <div className="company-privacy"><ShieldCheck size={19} /><span><b>Şirkete özel kayıt</b>Bu bilgiler yalnızca bu çalışma alanına erişimi olan kişiler ve Teksanor platform yetkilileri tarafından görülebilir. Yüklenen logo (PNG/JPEG/WebP, maks. 512 KB) resmi hak ediş çıktılarına otomatik eklenir.</span></div>
+  </section>;
 }
 
 function UsersView({ onAdd }: { onAdd: () => void }) { return <section className="users-panel"><div className="users-illustration"><Users size={34} /></div><h2>Göreve göre kontrollü erişim</h2><p>Firma sahibi, üst yönetim, birim yöneticisi, finans, insan kaynakları, bilgi işlem ve çalışan profilleri yalnızca görevleri için gerekli şirket alanlarını görür.</p><div className="role-grid"><div><ShieldCheck /><b>Firma yönetimi</b><span>Firma verilerini ve ekip yetkilerini yönetir; başka şirketlerin kayıtlarına erişemez.</span></div><div><Database /><b>Departman çalışanı</b><span>Kendi görevi ve iş birimi için tanımlanan ekranlarda çalışır. Kritik finans ve kullanıcı yönetimi kapalıdır.</span></div></div><button className="panel-primary" onClick={onAdd}><UserPlus size={17} /> Kullanıcı oluştur</button></section>; }
@@ -1023,7 +1092,7 @@ function CurrencyOptions() { return <>{fiatCodes.map((code) => <option key={code
 function BalanceFields() { return <div className="form-grid"><label><span>Hesap / kasa adı</span><input name="accountName" placeholder="Örn. Merkez kasa" required /></label><label><span>Para veya altın birimi</span><select name="currency"><CurrencyOptions /></select></label><label><span>Tutar / adet</span><input name="amount" type="number" min="0.01" step="0.01" required /></label><label><span>İsteğe bağlı özel TL kuru / fiyatı</span><input name="manualRate" type="number" min="0" step="0.0001" placeholder="Boşsa TCMB veya altın referansı" /></label><label className="full"><span>Not</span><input name="note" placeholder="İsteğe bağlı açıklama" /></label><div className="full form-help">Dövizlerde TCMB satış kuru otomatik kullanılır. Altın için firma yetkilisinin kaydettiği fiyat veya bu alandaki özel fiyat kullanılır.</div></div>; }
 function ManualDebtFields() { return <div className="form-grid"><label><span>Borç alınan kişi / kurum</span><input name="lenderName" required /></label><label><span>Borç türü</span><select name="debtType"><option value="cash">Nakit / döviz</option><option value="gold">Altın / ziynet</option><option value="other">Diğer</option></select></label><label><span>Para veya altın birimi</span><select name="currency"><CurrencyOptions /></select></label><label><span>Miktar / adet</span><input name="amount" type="number" min="0.01" step="0.01" required /></label><label><span>Bu kayda özel TL birim fiyatı</span><input name="manualRate" type="number" min="0" step="0.0001" placeholder="Boşsa otomatik kur/referans" /></label><label><span>Vade</span><input name="dueDate" type="date" /></label><label className="full"><span>Not</span><textarea name="note" rows={3} placeholder="Borç açıklaması veya ödeme planı" /></label></div>; }
 function RateFields({ references }: { references: Record<string, number> }) { return <div className="form-grid">{[["gramGold", "GRAM_GOLD"], ["quarterGold", "QUARTER_GOLD"], ["halfGold", "HALF_GOLD"], ["fullGold", "FULL_GOLD"], ["republicGold", "REPUBLIC_GOLD"], ["ataGold", "ATA_GOLD"], ["bracelet22kGram", "BRACELET_22K_GRAM"]].map(([name, code]) => <label key={code}><span>{currencyLabels[code]} TL birim fiyatı</span><input name={name} type="number" min="0" step="0.01" defaultValue={references[code] || ""} placeholder="Güncel satış fiyatı" /></label>)}<div className="full form-help">Altın için tek ve resmî bir muhasebe kuru bulunmadığından, kullandığınız kuyumcu veya banka satış fiyatını referans olarak girin.</div></div>; }
-function CompanyFields({ profile }: { profile: CompanyProfile }) { return <div className="form-grid"><label className="full"><span>Ticari unvan</span><input name="legalName" defaultValue={profile?.legal_name ?? ""} /></label><label><span>Faaliyet alanı</span><input name="sector" defaultValue={profile?.sector ?? ""} placeholder="Örn. Mühendislik ve teknoloji" /></label><label><span>Vergi dairesi</span><input name="taxOffice" defaultValue={profile?.tax_office ?? ""} /></label><label><span>Vergi numarası</span><input name="taxNumber" defaultValue={profile?.tax_number ?? ""} inputMode="numeric" /></label><label><span>MERSİS numarası</span><input name="mersisNumber" defaultValue={profile?.mersis_number ?? ""} inputMode="numeric" /></label><label><span>Ticaret sicil numarası</span><input name="tradeRegistryNumber" defaultValue={profile?.trade_registry_number ?? ""} /></label><label><span>Telefon</span><input name="phone" defaultValue={profile?.phone ?? ""} type="tel" /></label><label><span>E-posta</span><input name="email" defaultValue={profile?.email ?? ""} type="email" /></label><label className="full"><span>İnternet sitesi</span><input name="website" defaultValue={profile?.website ?? ""} placeholder="https://..." /></label><label className="full"><span>Adres</span><textarea name="address" defaultValue={profile?.address ?? ""} rows={3} /></label><label className="full"><span>Kısa şirket tanıtımı</span><textarea name="about" defaultValue={profile?.about ?? ""} rows={4} placeholder="Şirketinizi sade ve gerçek bilgilerle tanıtın." /></label><div className="full form-help">Resmî kayıt yoksa vergi, MERSİS ve sicil alanlarını boş bırakabilirsiniz. Doğrulanmamış bilgi eklemeyin.</div></div>; }
+function CompanyFields({ profile }: { profile: CompanyProfile }) { return <div className="form-grid"><label className="full"><span>Ticari unvan</span><input name="legalName" defaultValue={profile?.legal_name ?? ""} /></label><label><span>Faaliyet alanı</span><input name="sector" defaultValue={profile?.sector ?? ""} placeholder="Örn. Mühendislik ve taahhüt" /></label><label><span>Vergi dairesi</span><input name="taxOffice" defaultValue={profile?.tax_office ?? ""} /></label><label><span>Vergi numarası</span><input name="taxNumber" defaultValue={profile?.tax_number ?? ""} inputMode="numeric" /></label><label><span>MERSİS numarası</span><input name="mersisNumber" defaultValue={profile?.mersis_number ?? ""} inputMode="numeric" /></label><label><span>Ticaret sicil numarası</span><input name="tradeRegistryNumber" defaultValue={profile?.trade_registry_number ?? ""} /></label><label><span>Yetkili adı soyadı</span><input name="signatoryName" defaultValue={profile?.signatory_name ?? ""} placeholder="Örn. Ahmet Yılmaz" /></label><label><span>Yetkili unvanı</span><input name="signatoryTitle" defaultValue={profile?.signatory_title ?? ""} placeholder="Örn. Genel Müdür" /></label><label><span>Banka adı</span><input name="bankName" defaultValue={profile?.bank_name ?? ""} placeholder="Örn. T.C. Ziraat Bankası" /></label><label><span>IBAN</span><input name="iban" defaultValue={profile?.iban ?? ""} placeholder="TR330006100519786457841326" /></label><label><span>Kurumsal renk (Hex)</span><input name="brandColor" defaultValue={profile?.brand_color ?? ""} placeholder="#0A172A" pattern="#[0-9A-Fa-f]{6}" /></label><label><span>Telefon</span><input name="phone" defaultValue={profile?.phone ?? ""} type="tel" /></label><label><span>E-posta</span><input name="email" defaultValue={profile?.email ?? ""} type="email" /></label><label className="full"><span>İnternet sitesi</span><input name="website" defaultValue={profile?.website ?? ""} placeholder="https://..." /></label><label className="full"><span>Adres</span><textarea name="address" defaultValue={profile?.address ?? ""} rows={3} /></label><label className="full"><span>Kısa şirket tanıtımı</span><textarea name="about" defaultValue={profile?.about ?? ""} rows={4} placeholder="Şirketinizi sade ve gerçek bilgilerle tanıtın." /></label><div className="full form-help">Resmî kayıt yoksa vergi, MERSİS, sicil ve IBAN alanlarını boş bırakabilirsiniz. Doğrulanmamış bilgi eklemeyin.</div></div>; }
 
 
 // Yönetim merkezi: kullanıcı erişimleri, veri yönetimi ve (platform yöneticisi için) firma araçları ayrı sekmelerde.

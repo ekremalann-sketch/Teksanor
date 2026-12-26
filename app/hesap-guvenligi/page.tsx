@@ -165,7 +165,7 @@ export default function AccountSecurityPage() {
         {!status!.passwordConfirmed && <label className="security-field"><span>Teksanor parolanız <b aria-hidden="true">*</b></span>
           <input required aria-required="true" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && password) void start(password); }} />
           <button type="button" className="link-button" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Parolayı gizle" : "Parolayı göster"}</button>
-          <small>ChatGPT veya e-posta parolanızı değil, Teksanor girişinde kullandığınız parolayı yazın.</small></label>}
+          <small>E-posta parolanızı değil, Teksanor girişinde kullandığınız parolayı yazın.</small></label>}
         <div className="security-actions">
           <button className="panel-primary" onClick={() => void start(password)} disabled={loading || (!password && !status!.passwordConfirmed)}><KeyRound size={18} /> {loading ? "Hazırlanıyor..." : "İki aşamalı doğrulamayı kur"}</button>
           {status!.canDefer && <button type="button" className="outline-button" onClick={() => void defer()} disabled={loading}>Şimdi değil, 14 gün sonra hatırlat</button>}

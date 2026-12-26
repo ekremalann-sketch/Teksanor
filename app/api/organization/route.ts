@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { auditStatement, getDb } from "@/lib/db";
+import { auditStatement, ensureSchema, getDb } from "@/lib/db";
+import { BrandingValidationError, normalizeIban, validateBrandColor } from "@/lib/org-branding";
 import { canManageOrganization, requireOrganization } from "@/lib/tenancy";
 import { rejectCrossSiteMutation } from "@/lib/security";
 
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: "Oturum gerekli." }, { status: 401 });
   let context;
   try { context = await requireOrganization(request, user); }
-  catch (error) { return NextResponse.json({ error: "Çalışma alanına erişim reddedildi." }, { status: 403 }); }
+  catch { return NextResponse.json({ error: "Çalışma alanına erişim reddedildi." }, { status: 403 }); }
   if (!canManageOrganization(user, context.organization)) return NextResponse.json({ error: "Firma bilgilerini yalnızca firma yetkilisi değiştirebilir." }, { status: 403 });
 
   const body = (await request.json()) as Record<string, unknown>;
@@ -27,17 +28,37 @@ export async function POST(request: Request) {
   const email = values[7];
   if (email && !/^\S+@\S+\.\S+$/.test(email)) return NextResponse.json({ error: "Geçerli bir e-posta adresi girin." }, { status: 400 });
 
+  let brandColor: string | null = null;
+  let iban: string | null = null;
+  try {
+    brandColor = validateBrandColor(body.brandColor);
+    iban = normalizeIban(body.iban);
+  } catch (error) {
+    if (error instanceof BrandingValidationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return NextResponse.json({ error: "Geçersiz kurumsal profil bilgisi." }, { status: 400 });
+  }
+  const signatoryName = clean(body.signatoryName, 140);
+  const signatoryTitle = clean(body.signatoryTitle, 140);
+  const bankName = clean(body.bankName, 140);
+
+  await ensureSchema();
   await getDb().batch([
-      getDb().prepare(`INSERT INTO organization_profiles
-    (organization_id, legal_name, tax_office, tax_number, mersis_number, trade_registry_number, sector, phone, email, website, address, about, updated_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    getDb().prepare(`INSERT INTO organization_profiles
+    (organization_id, legal_name, tax_office, tax_number, mersis_number, trade_registry_number, sector, phone, email, website, address, about,
+     brand_color, signatory_name, signatory_title, bank_name, iban, updated_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(organization_id) DO UPDATE SET
       legal_name = excluded.legal_name, tax_office = excluded.tax_office, tax_number = excluded.tax_number,
       mersis_number = excluded.mersis_number, trade_registry_number = excluded.trade_registry_number,
       sector = excluded.sector, phone = excluded.phone, email = excluded.email, website = excluded.website,
-      address = excluded.address, about = excluded.about, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`)
-    .bind(context.organization.id, ...values, user.id),
-      auditStatement(user.id, "update", "organization_profile", context.organization.id, "Firma profil bilgileri güncellendi.", context.organization.id, true),
-    ]);
+      address = excluded.address, about = excluded.about,
+      brand_color = excluded.brand_color, signatory_name = excluded.signatory_name,
+      signatory_title = excluded.signatory_title, bank_name = excluded.bank_name, iban = excluded.iban,
+      updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`)
+      .bind(context.organization.id, ...values, brandColor, signatoryName, signatoryTitle, bankName, iban, user.id),
+    auditStatement(user.id, "update", "organization_profile", context.organization.id, "Firma profil bilgileri güncellendi.", context.organization.id, true),
+  ]);
   return NextResponse.json({ ok: true });
 }
