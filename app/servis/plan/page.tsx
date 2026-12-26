@@ -1,8 +1,8 @@
 "use client";
 import {goToLogin,goToMfaSetup} from "@/lib/workspace-navigation";
 import {organizationFetch,rememberOrganization,storedOrganization} from "@/lib/org-client";
-import Link from "next/link";
 import {useCallback,useEffect,useMemo,useState} from "react";
+import CorporateShell, {SERVIS_SUB_TABS} from "@/components/CorporateShell";
 import "../service.css";
 
 type Job={id:string;version:number;title:string;customer_name:string;order_number:string;scheduled_date:string|null;stage:string;assigned_user_id:string|null;time_window?:string|null};
@@ -31,8 +31,8 @@ if(data.manage&&data.jobs.some(j=>!CLOSED.includes(j.stage)&&j.scheduled_date&&!
  function choose(j:Job){if(!data?.manage)return;setEdit(j);setDate(j.scheduled_date||"");setWin(j.time_window||"");setWho(j.assigned_user_id&&people.some(p=>p.id===j.assigned_user_id)?j.assigned_user_id:data.userId);setMsg("");}
  async function save(){if(!edit||!data)return;setBusy(true);try{const r=await fetch("/api/service/jobs",{method:"POST",headers:{"Content-Type":"application/json","X-Organization-Id":data.organization.id},body:JSON.stringify({action:"schedule",id:edit.id,version:edit.version,scheduledDate:date||null,assignedUserId:who,timeWindow:win})});const d=await r.json();if(!r.ok)throw new Error(d.error);setEdit(null);setMsg("Plan kaydedildi.");setData(await fetchJobs());}catch(e){setMsg(e instanceof Error?e.message:"Kaydedilemedi.");}finally{setBusy(false);}}
  const card=(j:Job)=><button key={j.id} type="button" className="plan-card" onClick={()=>choose(j)} aria-label={`${j.title}, ${j.customer_name||"müşteri yok"}${data?.manage?", planı değiştir":""}`}><b>{j.title}</b><small>{j.order_number} · {j.customer_name||"Müşteri yok"}</small></button>;
- return <main className="service-shell">
-  <header className="service-header"><div><Link href="/servis">← Servis masası</Link><h1>Planlama panosu</h1><p>{data?.organization.name||"Yükleniyor"} · kişi başı günde {DAILY_LIMIT}+ iş uyarı verir</p></div></header>
+ return <CorporateShell activeHref="/servis/plan" title="Planlama Panosu" moduleBadge="Servis Masası" organizationName={data?.organization.name} subTabs={SERVIS_SUB_TABS}><main className="service-shell">
+  <header className="service-header"><div><h1>Planlama panosu</h1><p>{data?.organization.name||"Yükleniyor"} · kişi başı günde {DAILY_LIMIT}+ iş uyarı verir</p></div></header>
   <div className="plan-toolbar"><button type="button" onClick={()=>setWeek(addDays(week,-7))}>← Önceki hafta</button><strong>{dayName(days[0])} – {dayName(days[6])}</strong><button type="button" onClick={()=>setWeek(addDays(week,7))}>Sonraki hafta →</button><button type="button" onClick={()=>setWeek(monday(new Date()))}>Bu hafta</button></div>
   <p className="service-message" role="status">{msg}</p>
   {edit&&<section className="plan-editor" aria-label="İşi planla"><div><b>{edit.title}</b><p className="checklist-muted">{edit.order_number}</p></div>
@@ -51,5 +51,5 @@ if(data.manage&&data.jobs.some(j=>!CLOSED.includes(j.stage)&&j.scheduled_date&&!
    </div>)}
   </div>
   <section className="plan-unscheduled"><h2>Tarihsiz işler ({unscheduled.length})</h2>{unscheduled.length?<ul>{unscheduled.map(j=><li key={j.id}>{card(j)}</li>)}</ul>:<p className="checklist-muted">Tüm açık işler planlandı.</p>}</section>
- </main>;
+ </main></CorporateShell>;
 }

@@ -619,14 +619,18 @@ export default function Dashboard() {
             {visibleNavigation.filter((item) => MORE_IDS.includes(item.id)).map(({ id, label, icon: Icon }) => (
               <button key={id} className={active === id ? "active" : ""} onClick={() => { navigate(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span></button>
             ))}
-            {viewModules.includes("work-orders") && <a className="nav-link" href="/servis"><Wrench size={18} /><span>Servis masası</span></a>}
-            {viewModules.includes("payments") && <a className="nav-link" href="/hakedis"><FileSpreadsheet size={18} /><span>Hak ediş</span></a>}
-            <a className="nav-link" href="/birimler"><Building2 size={18} /><span>Birimler ve süreçler</span></a>
+            {viewModules.includes("work-orders") && <a className="nav-link" href={organizationId ? `/servis?organizationId=${encodeURIComponent(organizationId)}` : "/servis"}><Wrench size={18} /><span>Servis Masası</span></a>}
+            {viewModules.includes("payments") && <a className="nav-link" href={organizationId ? `/hakedis?organizationId=${encodeURIComponent(organizationId)}` : "/hakedis"}><FileSpreadsheet size={18} /><span>Hak Ediş &amp; Yeşil Defter</span></a>}
+            <a className="nav-link" href={organizationId ? `/birimler?organizationId=${encodeURIComponent(organizationId)}` : "/birimler"}><Building2 size={18} /><span>Departman Akışları</span></a>
             {viewModules.includes("work-orders") && ["owner", "company_admin", "ceo", "manager"].includes(effectiveProfile) && <>
-              <a className="nav-link" href="/servis/sablonlar"><CheckSquare size={18} /><span>Form şablonları</span></a>
-              <a className="nav-link" href="/servis/akis"><Workflow size={18} /><span>İşinizin aşamaları</span></a>
+              <a className="nav-link" href={organizationId ? `/servis/sablonlar?organizationId=${encodeURIComponent(organizationId)}` : "/servis/sablonlar"}><CheckSquare size={18} /><span>Form Şablonları</span></a>
+              <a className="nav-link" href={organizationId ? `/servis/akis?organizationId=${encodeURIComponent(organizationId)}` : "/servis/akis"}><Workflow size={18} /><span>Akış Editörü</span></a>
             </>}
-            {(canManage || data.user.role === "admin") && !viewAs && <button className={active === "admin" ? "active" : ""} onClick={() => { navigate("admin"); setMobileNav(false); }}><Shield size={18} /><span>Yönetim merkezi</span></button>}
+            {(canManage || data.user.role === "admin") && !viewAs && <>
+              <a className="nav-link" href={organizationId ? `/kullanicilar?organizationId=${encodeURIComponent(organizationId)}` : "/kullanicilar"}><Users size={18} /><span>Kullanıcılar &amp; Yetki</span></a>
+              <a className="nav-link" href={organizationId ? `/veri-yonetimi?organizationId=${encodeURIComponent(organizationId)}` : "/veri-yonetimi"}><ShieldCheck size={18} /><span>Veri Yönetimi / KVKK</span></a>
+              <button className={active === "admin" ? "active" : ""} onClick={() => { navigate("admin"); setMobileNav(false); }}><Shield size={18} /><span>Yönetim merkezi</span></button>
+            </>}
           </details>
         </nav>
         <div className="sidebar-security"><ShieldCheck size={19} /><span><b>Güvenli çalışma alanı</b>Finansal veriler şifreli oturumla korunur.</span></div>

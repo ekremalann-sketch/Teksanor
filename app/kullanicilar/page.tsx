@@ -1,6 +1,7 @@
 "use client";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, KeyRound, Search, ShieldCheck, UserCheck, UserX, Users } from "lucide-react";
+import { KeyRound, Search, ShieldCheck, UserCheck, UserX, Users } from "lucide-react";
+import CorporateShell from "@/components/CorporateShell";
 import { goToLogin } from "@/lib/workspace-navigation";
 import { organizationFetch, rememberOrganization, storedOrganization } from "@/lib/org-client";
 import { accessRules, type AccessProfile } from "@/lib/access-rules";
@@ -63,11 +64,11 @@ export default function UsersAccessPage() {
     } finally { setBusy(false); }
   }
 
-  return <main className="users-page">
-    <header className="users-header">
-      <a className="users-back" href="/panel#panel=admin"><ArrowLeft size={17} /> Yönetim merkezi</a>
-      <div><span className="users-kicker">YÖNETİM</span><h1>Kullanıcı erişimleri</h1><p>Ekip hesaplarını, rollerini ve erişim durumlarını yönetin. Kayıtlar silinmez; kapatılan erişim yeniden açılabilir.</p></div>
-    </header>
+  return <CorporateShell activeHref="/kullanicilar" title="Kullanıcılar & Yetki" moduleBadge="Yönetim & Uyum">
+    <main className="users-page">
+      <header className="users-header">
+        <div><span className="users-kicker">YÖNETİM</span><h1>Kullanıcı erişimleri</h1><p>Ekip hesaplarını, rollerini ve erişim durumlarını yönetin. Kayıtlar silinmez; kapatılan erişim yeniden açılabilir.</p></div>
+      </header>
 
     <section className="users-stats" aria-label="Özet">
       <article><Users size={19} /><b>{counts.all}</b><span>Toplam kullanıcı</span></article>
@@ -114,5 +115,6 @@ export default function UsersAccessPage() {
         <div><button type="button" className="ghost" disabled={busy} onClick={() => setPending(null)}>Vazgeç</button><button type="submit" className={pending.kind === "toggle" && pending.member.active ? "danger" : "primary"} disabled={busy || !password}>{busy ? "İşleniyor…" : "Onayla"}</button></div>
       </form>
     </div>}
-  </main>;
+    </main>
+  </CorporateShell>;
 }

@@ -3,6 +3,7 @@ import {goToLogin,goToMfaSetup} from "@/lib/workspace-navigation";
 import {organizationFetch,rememberOrganization,storedOrganization} from "@/lib/org-client";
 import Link from "next/link";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
+import CorporateShell, {SERVIS_SUB_TABS} from "@/components/CorporateShell";
 import "../service.css";
 
 type ItemType="check"|"text"|"number"|"choice";
@@ -21,9 +22,9 @@ export default function Templates(){
  const move=(i:number,d:number)=>setItems(list=>{const n=[...list];const t=i+d;if(t<0||t>=n.length)return n;[n[i],n[t]]=[n[t],n[i]];return n;});
  async function post(body:unknown,done:string){setBusy(true);setMsg("");try{const r=await fetch("/api/service/checklists",{method:"POST",headers:{"Content-Type":"application/json","X-Organization-Id":org()},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error);setMsg(done);setData(await fetchData());return true;}catch(e){setMsg(e instanceof Error?e.message:"Kaydedilemedi.");return false;}finally{setBusy(false);}}
  async function submit(e:FormEvent){e.preventDefault();if(await post({action:"template.create",name,items},"Şablon kaydedildi. Servis masasında işe ekleyebilirsiniz.")){setName("");setItems([blank()]);}}
- if(data&&!data.manage)return <main className="service-shell"><p>Form şablonlarını yönetici düzenler. <Link href="/servis">Servis masasına dön</Link></p></main>;
- return <main className="service-shell">
-  <header className="service-header"><div><Link href="/servis">← Servis masası</Link><h1>Form şablonları</h1><p>Sahada doldurulan kontrol listeleri. Zorunlu (*) maddeler bitmeden iş tamamlanamaz.</p></div></header>
+ if(data&&!data.manage)return <CorporateShell activeHref="/servis/sablonlar" title="Form Şablonları" moduleBadge="Servis Masası" subTabs={SERVIS_SUB_TABS}><main className="service-shell"><p>Form şablonlarını yönetici düzenler. <Link href="/servis">Servis masasına dön</Link></p></main></CorporateShell>;
+ return <CorporateShell activeHref="/servis/sablonlar" title="Form Şablonları" moduleBadge="Servis Masası" subTabs={SERVIS_SUB_TABS}><main className="service-shell">
+  <header className="service-header"><div><h1>Form şablonları</h1><p>Sahada doldurulan kontrol listeleri. Zorunlu (*) maddeler bitmeden iş tamamlanamaz.</p></div></header>
   <p className="service-message" role="status">{msg}</p>
   <section className="service-card">
    <h2>Hazır şablondan başla</h2>
@@ -44,5 +45,5 @@ export default function Templates(){
   <section className="service-card" style={{marginTop:20}}><h2>Kayıtlı şablonlar</h2>
    <div className="template-list">{data?.templates.map(t=><article key={t.id}><span><b>{t.name}</b><br/><small className="checklist-muted">{t.items.length} madde · {t.items.filter(i=>i.required).length} zorunlu</small></span><button type="button" disabled={busy} onClick={()=>void post({action:"template.archive",id:t.id},"Şablon arşivlendi; eklenmiş formlar korunur.")}>Arşivle</button></article>)}
    {data&&!data.templates.length&&<p className="checklist-muted">Henüz şablon yok.</p>}</div></section>
- </main>;
+ </main></CorporateShell>;
 }

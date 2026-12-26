@@ -1,0 +1,495 @@
+/* Kurumsal uygulama kabuğu: tüm çalışma alanı ekranlarında ortak kenar menü, üst bant ve geçiş ritmi. */
+
+.cs-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+.cs-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-brand);
+  color: var(--ui-paper);
+  border-right: 1px solid color-mix(in srgb, var(--ui-paper) 12%, transparent);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.cs-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-height: 56px;
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-bottom: 1px solid color-mix(in srgb, var(--ui-paper) 10%, transparent);
+}
+
+.cs-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  text-decoration: none;
+  color: var(--ui-paper);
+  min-width: 0;
+}
+
+.cs-brand-link img {
+  height: 28px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.cs-close-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ui-paper) 18%, transparent);
+  background: transparent;
+  color: var(--ui-paper);
+  cursor: pointer;
+}
+
+.cs-org-pill {
+  margin: var(--ui-space-3) var(--ui-space-3) var(--ui-space-1);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ui-paper) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ui-paper) 12%, transparent);
+}
+
+.cs-org-pill small {
+  display: block;
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-gold-on-dark);
+  font-weight: 700;
+}
+
+.cs-org-pill strong {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  color: var(--ui-paper);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-nav {
+  flex: 1;
+  padding: var(--ui-space-3) var(--ui-space-3) var(--ui-space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+}
+
+.cs-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cs-nav-label {
+  padding: 0 var(--ui-space-2) var(--ui-space-1);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ui-paper) 55%, transparent);
+}
+
+.cs-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-size: var(--ui-font-small);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--ui-paper) 84%, transparent);
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.cs-nav-link:hover {
+  background: color-mix(in srgb, var(--ui-paper) 10%, transparent);
+  color: var(--ui-paper);
+}
+
+.cs-nav-link.active {
+  background: color-mix(in srgb, var(--ui-gold-on-dark) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ui-gold-on-dark) 42%, transparent);
+  color: var(--ui-paper);
+  font-weight: 600;
+}
+
+.cs-nav-link.active svg {
+  color: var(--ui-gold-on-dark);
+}
+
+.cs-nav-link svg {
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.cs-sidebar-foot {
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-top: 1px solid color-mix(in srgb, var(--ui-paper) 10%, transparent);
+  font-size: var(--ui-font-label);
+  color: color-mix(in srgb, var(--ui-paper) 64%, transparent);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.cs-sidebar-foot svg {
+  color: var(--ui-gold-on-dark);
+  flex-shrink: 0;
+}
+
+.cs-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-surface);
+}
+
+.cs-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-5);
+  background: var(--ui-paper);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cs-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  min-width: 0;
+}
+
+.cs-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-paper);
+  color: var(--ui-text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cs-menu-btn:hover {
+  background: var(--ui-surface);
+  border-color: var(--ui-action);
+}
+
+.cs-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--ui-font-small);
+  color: var(--ui-muted);
+}
+
+.cs-breadcrumb a {
+  color: var(--ui-muted);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cs-breadcrumb a:hover {
+  color: var(--ui-action);
+}
+
+.cs-breadcrumb-sep {
+  color: var(--ui-line);
+  user-select: none;
+}
+
+.cs-breadcrumb-current {
+  color: var(--ui-text);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cs-module-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--ui-font-label);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--ui-action) 10%, var(--ui-paper));
+  color: var(--ui-action);
+  border: 1px solid color-mix(in srgb, var(--ui-action) 22%, transparent);
+  white-space: nowrap;
+}
+
+.cs-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-shrink: 0;
+}
+
+.cs-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cs-switcher select {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.cs-switcher select:hover {
+  border-color: var(--ui-action);
+  background: var(--ui-paper);
+}
+
+.cs-subtabs {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: 10px var(--ui-space-5);
+  background: var(--ui-paper);
+  border-bottom: 1px solid var(--ui-line);
+  overflow-x: auto;
+}
+
+.cs-subtab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-paper);
+  color: var(--ui-muted);
+  text-decoration: none;
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.cs-subtab:hover {
+  color: var(--ui-text);
+  border-color: var(--ui-action);
+  background: var(--ui-surface);
+}
+
+.cs-subtab.active {
+  background: var(--ui-brand);
+  border-color: var(--ui-brand);
+  color: var(--ui-paper);
+}
+
+.cs-content {
+  flex: 1;
+  min-width: 0;
+  padding: var(--ui-space-5);
+}
+
+.cs-enter {
+  animation: shell-enter 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes shell-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.cs-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border: 0;
+  background: color-mix(in srgb, var(--ui-brand) 58%, transparent);
+  cursor: pointer;
+}
+
+/* Odak halkaları */
+.cs-shell :is(a, button, select):focus-visible {
+  outline: 2px solid var(--ui-action);
+  outline-offset: 2px;
+}
+
+.cs-sidebar :is(a, button):focus-visible {
+  outline: 2px solid var(--ui-gold-on-dark);
+  outline-offset: 2px;
+}
+
+/* Kabuk içindeki mevcut modüllerin boşluk ve zemin uyumu */
+.cs-content > .hk-page {
+  min-height: auto;
+  padding: 0;
+  background: transparent;
+}
+
+.cs-content > .service-shell {
+  min-height: auto;
+  max-width: 1320px;
+  padding: 0 0 96px;
+  background: transparent;
+}
+
+.cs-content > .service-page {
+  min-height: auto;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.cs-content > .users-page {
+  min-height: auto;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0;
+  background: transparent;
+}
+
+.cs-content > .governance-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.cs-content .service-savebar {
+  left: max(264px, calc(240px + (100vw - 240px - 1248px) / 2));
+  right: max(24px, calc((100vw - 240px - 1248px) / 2));
+}
+
+@media (max-width: 1023px) {
+  .cs-shell {
+    display: block;
+  }
+
+  .cs-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 268px;
+    transform: translateX(-104%);
+    transition: transform 200ms ease;
+    box-shadow: 16px 0 40px var(--ui-shadow);
+  }
+
+  .cs-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .cs-menu-btn,
+  .cs-close-btn {
+    display: inline-flex;
+  }
+
+  .cs-topbar {
+    padding: var(--ui-space-2) var(--ui-space-4);
+  }
+
+  .cs-subtabs {
+    padding: 8px var(--ui-space-4);
+  }
+
+  .cs-content {
+    padding: var(--ui-space-4);
+  }
+
+  .cs-module-badge {
+    display: none;
+  }
+
+  .cs-content .service-savebar {
+    left: 16px;
+    right: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cs-switcher {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-enter {
+    animation: none;
+  }
+
+  .cs-sidebar,
+  .cs-nav-link,
+  .cs-subtab,
+  .cs-switcher select {
+    transition: none;
+  }
+}
+
+@media print {
+  .cs-sidebar,
+  .cs-topbar,
+  .cs-subtabs,
+  .cs-backdrop {
+    display: none !important;
+  }
+
+  .cs-shell {
+    display: block !important;
+    background: var(--ui-paper) !important;
+  }
+
+  .cs-content {
+    padding: 0 !important;
+    animation: none !important;
+  }
+}

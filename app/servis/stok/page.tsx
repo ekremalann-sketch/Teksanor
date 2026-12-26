@@ -1,6 +1,6 @@
 "use client";
-import Link from "next/link";
 import {useCallback,useEffect,useMemo,useState,type FormEvent} from "react";
+import CorporateShell, {SERVIS_SUB_TABS} from "@/components/CorporateShell";
 import "../service.css";
 import {storedOrganization} from "@/lib/org-client";
 
@@ -24,8 +24,7 @@ export default function StockPage(){
  const form=(e:FormEvent<HTMLFormElement>)=>{e.preventDefault();return Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>;};
  const cents=(v:string)=>Math.round(Number(v)*100);
  async function download(){const r=await fetch("/api/service/parts?format=csv",{headers:headers()});if(!r.ok){setMessage("CSV indirilemedi.");return;}const u=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=u;a.download="stok.csv";a.click();URL.revokeObjectURL(u);}
- return <main className="service-page service-cash">
-  <p><Link href="/servis">← Servis masası</Link></p>
+ return <CorporateShell activeHref="/servis/stok" title="Stok & Parça" moduleBadge="Servis Masası" subTabs={SERVIS_SUB_TABS}><main className="service-page service-cash">
   <h1>Stok {critical>0&&<span className="service-stock-badge">{critical} parça kritik seviyede</span>}</h1>
   {error&&<p role="alert">{error}</p>}
   <div className="service-grid"><label>Ara<input value={q} onChange={e=>setQ(e.target.value)} placeholder="Kod, ad veya barkod"/></label>
@@ -59,5 +58,5 @@ export default function StockPage(){
   </details>
   <button type="button" onClick={()=>void download()}>CSV indir (Excel)</button>
   <p role="status">{message||(!parts&&!error?"Yükleniyor…":"")}</p>
- </main>;
+ </main></CorporateShell>;
 }

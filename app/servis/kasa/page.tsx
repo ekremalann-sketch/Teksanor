@@ -1,6 +1,6 @@
 "use client";
-import Link from "next/link";
 import {useCallback,useEffect,useState,type FormEvent} from "react";
+import CorporateShell, {SERVIS_SUB_TABS} from "@/components/CorporateShell";
 import "../service.css";
 import {storedOrganization} from "@/lib/org-client";
 
@@ -35,8 +35,7 @@ export default function CashPage(){
   const r=await fetch("/api/service/cash?format=csv&"+query,{headers:{"X-Organization-Id":org()}});if(!r.ok){setMessage("CSV indirilemedi.");return;}
   const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download=`kasa-${data?.range.from}-${data?.range.to}.csv`;a.click();URL.revokeObjectURL(url);
  }
- return <main className="service-page service-cash">
-  <p><Link href="/servis">← Servis masası</Link></p>
+ return <CorporateShell activeHref="/servis/kasa" title="Günlük Kasa" moduleBadge="Servis Masası" subTabs={SERVIS_SUB_TABS}><main className="service-page service-cash">
   <h1>Gün sonu kasa</h1>
   <div className="service-chips" role="group" aria-label="Dönem">{[["gun","Bugün"],["hafta","Son 7 gün"],["ay","Bu ay"],["ozel","Tarih aralığı"]].map(([v,l])=><button key={v} type="button" aria-pressed={period===v} onClick={()=>setPeriod(v)}>{l}</button>)}</div>
   {period==="ozel"&&<div className="service-grid"><label>Başlangıç<input type="date" value={from} max={to} onChange={e=>setFrom(e.target.value)}/></label><label>Bitiş<input type="date" value={to} min={from} onChange={e=>setTo(e.target.value)}/></label></div>}
@@ -67,5 +66,5 @@ export default function CashPage(){
    </section>
   </>}
   <p role="status">{message||(!data&&!error?"Yükleniyor…":"")}</p>
- </main>;
+ </main></CorporateShell>;
 }

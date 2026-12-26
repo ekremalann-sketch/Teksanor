@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
-  ArrowLeft,
   Check,
   CheckCircle2,
   FileSpreadsheet,
@@ -15,6 +14,7 @@ import {
   ShieldAlert,
   XCircle,
 } from "lucide-react";
+import CorporateShell from "@/components/CorporateShell";
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_TEVKIFAT_NUMS,
@@ -406,23 +406,26 @@ export default function HakedisWorkspace() {
     (detail.report.prepared_by === data.user.id || detail.report.submitted_by === data.user.id);
 
   return (
-    <div className="hk-page">
-      <div className="hk-container">
-        <header className="hk-topbar hk-no-print">
-          <div className="hk-topbar-left">
-            <a className="hk-back-link" href="/panel">
-              <ArrowLeft size={16} /> Panele dön
-            </a>
-            <div className="hk-brand-mark">
-              {data?.branding.logo_data_url && (
-                <img className="hk-brand-logo" src={data.branding.logo_data_url} alt={data.branding.legal_name || "Firma logosu"} />
-              )}
-              <div>
-                <h1>Resmi Hak Ediş ve Yeşil Defter</h1>
-                <small>{data?.branding.legal_name || data?.organization.name || "Kurumsal çalışma alanı"}</small>
+    <CorporateShell
+      activeHref="/hakedis"
+      title="Hak Ediş & Yeşil Defter"
+      moduleBadge="Finans & Taahhüt"
+      organizationName={data?.branding.legal_name || data?.organization.name}
+    >
+      <div className="hk-page">
+        <div className="hk-container">
+          <header className="hk-topbar hk-no-print">
+            <div className="hk-topbar-left">
+              <div className="hk-brand-mark">
+                {data?.branding.logo_data_url && (
+                  <img className="hk-brand-logo" src={data.branding.logo_data_url} alt={data.branding.legal_name || "Firma logosu"} />
+                )}
+                <div>
+                  <h1>Resmi Hak Ediş ve Yeşil Defter</h1>
+                  <small>{data?.branding.legal_name || data?.organization.name || "Kurumsal çalışma alanı"}</small>
+                </div>
               </div>
             </div>
-          </div>
           <div className="hk-toolbar">
             <button type="button" className="hk-btn hk-btn-ghost" onClick={() => setShowNewContract((v) => !v)}>
               <Plus size={16} /> Yeni Sözleşme
@@ -1013,7 +1016,8 @@ export default function HakedisWorkspace() {
             </main>
           </div>
         )}
+        </div>
       </div>
-    </div>
+    </CorporateShell>
   );
 }
