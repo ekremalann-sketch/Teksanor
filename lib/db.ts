@@ -1,5 +1,6 @@
-import { initializeService } from "./service";
+import { ensureServiceColumns, initializeService } from "./service";
 import { requestSafeInitializer } from "./request-safe-initializer";
+import { acceptanceColumns, acceptanceTables } from "./acceptance-schema";
 import { env } from "cloudflare:workers";
 
 type Statement = {
@@ -521,10 +522,138 @@ const ensureAssetTypes = requestSafeInitializer(async (database: Database) => {
   await database.prepare(definition).run();
 });
 
+const hakedisSchemaStatements = [
+  `CREATE TABLE IF NOT EXISTS hakedis_contracts (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    contract_no TEXT NOT NULL,
+    title TEXT NOT NULL,
+    employer_name TEXT NOT NULL,
+    employer_tax_no TEXT,
+    contractor_name TEXT,
+    contract_date TEXT,
+    contract_amount_cents INTEGER NOT NULL DEFAULT 0,
+    currency TEXT NOT NULL DEFAULT 'TRY',
+    default_vat_rate INTEGER NOT NULL DEFAULT 20,
+    default_tevkifat_num INTEGER NOT NULL DEFAULT 4,
+    default_retention_bps INTEGER NOT NULL DEFAULT 500,
+    status TEXT NOT NULL CHECK (status IN ('aktif', 'tamamlandi', 'iptal')) DEFAULT 'aktif',
+    created_by TEXT REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS hakedis_boq_items (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    contract_id TEXT NOT NULL REFERENCES hakedis_contracts(id) ON DELETE CASCADE,
+    poz_no TEXT NOT NULL,
+    description TEXT NOT NULL,
+    unit TEXT NOT NULL DEFAULT 'adet',
+    contract_qty_milli INTEGER NOT NULL DEFAULT 0,
+    unit_price_cents INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS hakedis_reports (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    contract_id TEXT NOT NULL REFERENCES hakedis_contracts(id) ON DELETE CASCADE,
+    hakedis_no INTEGER NOT NULL,
+    period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('taslak', 'onay_bekliyor', 'onaylandi', 'reddedildi')) DEFAULT 'taslak',
+    price_diff_cents INTEGER NOT NULL DEFAULT 0,
+    advance_deduction_cents INTEGER NOT NULL DEFAULT 0,
+    retention_bps INTEGER NOT NULL DEFAULT 0,
+    penalty_deduction_cents INTEGER NOT NULL DEFAULT 0,
+    vat_rate INTEGER NOT NULL DEFAULT 20,
+    tevkifat_num INTEGER NOT NULL DEFAULT 0,
+    notes TEXT,
+    prepared_by TEXT REFERENCES users(id),
+    submitted_by TEXT REFERENCES users(id),
+    decided_by TEXT REFERENCES users(id),
+    decision_note TEXT,
+    decided_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (organization_id, contract_id, hakedis_no)
+  )`,
+  `CREATE TABLE IF NOT EXISTS hakedis_measurements (
+    id TEXT PRIMARY KEY,
+    organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+    report_id TEXT NOT NULL REFERENCES hakedis_reports(id) ON DELETE CASCADE,
+    boq_item_id TEXT NOT NULL REFERENCES hakedis_boq_items(id) ON DELETE CASCADE,
+    prev_qty_milli INTEGER NOT NULL DEFAULT 0,
+    current_qty_milli INTEGER NOT NULL DEFAULT 0,
+    cumulative_qty_milli INTEGER NOT NULL DEFAULT 0,
+    unit_price_cents INTEGER NOT NULL DEFAULT 0,
+    prev_amount_cents INTEGER NOT NULL DEFAULT 0,
+    current_amount_cents INTEGER NOT NULL DEFAULT 0,
+    cumulative_amount_cents INTEGER NOT NULL DEFAULT 0,
+    note TEXT,
+    UNIQUE (report_id, boq_item_id)
+  )`,
+  "CREATE INDEX IF NOT EXISTS idx_hakedis_contracts_org ON hakedis_contracts(organization_id, status)",
+  "CREATE INDEX IF NOT EXISTS idx_hakedis_boq_contract ON hakedis_boq_items(organization_id, contract_id, sort_order)",
+  "CREATE INDEX IF NOT EXISTS idx_hakedis_reports_org ON hakedis_reports(organization_id, contract_id, hakedis_no)",
+  "CREATE INDEX IF NOT EXISTS idx_hakedis_measurements_report ON hakedis_measurements(organization_id, report_id)",
+] as const;
+
+const brandingColumns = [
+  "logo_data_url",
+  "logo_mime",
+  "brand_color",
+  "signatory_name",
+  "signatory_title",
+  "bank_name",
+  "iban",
+] as const;
+
+/**
+ * Eksik sütunları ekler. İki sunucu örneği ilk açılışta aynı sütunu aynı anda eklemeye çalışabilir;
+ * geride kalan "duplicate column name" alır. Sütun zaten istenen hâlde olduğundan bu hata güvenle geçilir.
+ */
+export async function addMissingColumns(database: Database, table: string, columns: readonly (readonly [string, string])[]) {
+  const found = (await database.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>()).results.map((c) => c.name);
+  if (!found.length) return;
+  for (const [name, definition] of columns) {
+    if (found.includes(name)) continue;
+    try {
+      await database.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error))) throw error;
+    }
+  }
+}
+
+const ensureHakedisAndBranding = requestSafeInitializer(async (database: Database) => {
+  await addMissingColumns(database, "organization_profiles", brandingColumns.map((name) => [name, "TEXT"] as const));
+  for (const statement of hakedisSchemaStatements) {
+    await database.prepare(statement).run();
+  }
+});
+
+// Paket içeriği değişirse sürüm artırılır; aksi hâlde yeni tablo veya sütun kurulmaz.
+const ACCEPTANCE_PACKAGE_VERSION = "2026-12-27-v2";
+// 27.12.2026 paketi: yalnız eklemeli. Tablolar db/migrations/20261227_kabul_duzeltmeleri.sql ile aynıdır.
+const ensureAcceptancePackage = requestSafeInitializer(async (database: Database) => {
+  // İstek başına sorgu sınırı var: kurulum bir kez yapılır, sonraki açılışlar tek sorguyla geçer.
+  const done = await database.prepare("SELECT 1 AS ok FROM app_metadata WHERE key = 'acceptance_package' AND value = ?").bind(ACCEPTANCE_PACKAGE_VERSION).first();
+  if (done) return;
+  // Eski kurulumlarda servis tabloları ilk servis isteğinde kuruluyordu; sütun eklenmeden önce hazır olmalı.
+  await ensureServiceColumns(database);
+  await database.batch(acceptanceTables.map((statement) => database.prepare(statement)));
+  for (const [table, columns] of acceptanceColumns) await addMissingColumns(database, table, columns);
+  await database.prepare(`INSERT INTO app_metadata (key, value, updated_at) VALUES ('acceptance_package', ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).bind(ACCEPTANCE_PACKAGE_VERSION).run();
+});
+
 export async function ensureSchema() {
   const database = getDb();
   await ensureDatabaseSchema(database);
   await ensureAssetTypes(database);
+  await ensureHakedisAndBranding(database);
+  await ensureAcceptancePackage(database);
 }
 
 async function checkSchemaVersion(database: Database) {

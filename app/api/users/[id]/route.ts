@@ -23,9 +23,20 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   catch { return NextResponse.json({ error: "Çalışma alanına erişim reddedildi." }, { status: 403 }); }
   if (!canManageOrganization(user, organization)) return NextResponse.json({ error: "Firma sahibi veya firma yöneticisi yetkisi gerekli." }, { status: 403 });
   const { id } = await context.params;
-  let body: { active?: boolean; action?: string; password?: string };
+  let body: { active?: boolean; action?: string; password?: string; field?: boolean };
   try { body = await request.json() as typeof body; } catch { return NextResponse.json({ error: "İstek okunamadı." }, { status: 400 }); }
   const db = getDb();
+
+  // Planlama panosundaki saha ekibi seçimi; yetki profilini değiştirmez.
+  if (body.action === "field-staff") {
+    if (typeof body.field !== "boolean") return NextResponse.json({ error: "Saha ekibi seçimi gerekli." }, { status: 400 });
+    const [saved] = await db.batch([
+      db.prepare("UPDATE organization_member_access SET field_staff = ?, updated_at = CURRENT_TIMESTAMP WHERE organization_id = ? AND user_id = ? RETURNING user_id").bind(Number(body.field), organization.id, id),
+      auditStatement(user.id, "member.field_staff", "user", id, body.field ? "Saha ekibine eklendi." : "Saha ekibinden çıkarıldı.", organization.id, true),
+    ]);
+    if (!saved.results?.length) return NextResponse.json({ error: "Üye bulunamadı." }, { status: 404 });
+    return NextResponse.json({ ok: true });
+  }
 
   // Hassas işlem: son 5 dk içinde parola doğrulanmamışsa yöneticinin kendi parolası istenir (oturum çalınsa bile tek başına yetmez).
   if (body.password) {

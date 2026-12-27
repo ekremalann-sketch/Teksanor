@@ -18,6 +18,7 @@ export function approvalMessage(event: ApprovalEvent, job: { title: string; orde
 
 /**
  * Aynı toplu işleme eklenecek INSERT…SELECT. Koşul: iş beklenen yeni aşamada ve yeni sürümde (yani onay yazıldı).
+ * Önceki ifade kayıt yazmadıysa (çift dokunuşun ikincisi) bildirim de yazılmaz.
  * Alıcılar: aktif sahip/yönetici üyeler ve işin atanan sorumlusu (tekrarsız).
  */
 export function approvalNotificationStatement(
@@ -34,6 +35,6 @@ export function approvalNotificationStatement(
       UNION
       SELECT s.assigned_user_id FROM service_jobs s WHERE s.id = ? AND s.organization_id = ? AND s.assigned_user_id IS NOT NULL
     ) r
-    WHERE EXISTS (SELECT 1 FROM service_jobs s WHERE s.id = ? AND s.organization_id = ? AND s.stage = ? AND s.version = ?)`)
+    WHERE changes() > 0 AND EXISTS (SELECT 1 FROM service_jobs s WHERE s.id = ? AND s.organization_id = ? AND s.stage = ? AND s.version = ?)`)
     .bind(p.organizationId, p.title, p.body.slice(0, 800), p.type, p.jobId, p.organizationId, ...MANAGER_PROFILES, p.jobId, p.organizationId, p.jobId, p.organizationId, p.expectedStage, p.expectedVersion);
 }

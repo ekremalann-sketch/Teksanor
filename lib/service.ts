@@ -1,4 +1,5 @@
 import {TECHNICAL_SERVICE_FLOW,transitionsOf} from "@/lib/flow-definition";
+import {moneyToCents} from "@/lib/money-input";
 import {getDb,type Database} from "./db";
 import {requestSafeInitializer} from "./request-safe-initializer";
 import {serviceQuoteSchema} from "./service-quotes";
@@ -91,13 +92,16 @@ const initializeServiceColumns=requestSafeInitializer(async(db:Database)=>{
 export function ensureServiceColumns(db:Database=getDb()){
  return initializeServiceColumns(db);
 }
-export function cents(value:unknown){const n=Number(value);if(!Number.isFinite(n)||n<0||n>100000000)throw new Error("Tutar 0–100.000.000 TL arasında olmalı.");return Math.round(n*100);}
+export function cents(value:unknown){if(typeof value==="string"){const parsed=moneyToCents(value);if(parsed!==null){if(parsed<0||parsed>10000000000)throw new Error("Tutar 0–100.000.000 TL arasında olmalı.");return parsed;}}const n=Number(value);if(!Number.isFinite(n)||n<0||n>100000000)throw new Error("Tutar 0–100.000.000 TL arasında olmalı.");return Math.round(n*100);}
 // T4: geçişler artık akış tanımından okunur (lib/flow-definition.ts).
 export const transitions:Record<string,string[]>=transitionsOf(TECHNICAL_SERVICE_FLOW);
 // Kullanıcıya gösterilmesi güvenli, elle yazılmış iş kuralı mesajları için.
 export class ServiceRuleError extends Error {}
 export function validateTransition(current:string,next:string){if(current!==next&&!transitions[current]?.includes(next))throw new ServiceRuleError("Bu durum değişikliği için önceki adımları tamamlayın.");}
-export function totals(job:{quote_cents:number;labor_cents:number;parts_cents:number;travel_cents:number;paid_cents:number}){const cost=job.labor_cents+job.parts_cents+job.travel_cents;return {cost_cents:cost,margin_cents:job.quote_cents-cost,remaining_cents:Math.max(0,job.quote_cents-job.paid_cents)};}
-export async function serviceJob(id:string,organizationId:string){return getDb().prepare(`SELECT w.title,w.description,w.customer_name,w.location,w.scheduled_date,w.order_number,w.assigned_to,s.*,a.name AS asset_name,a.asset_code
+/** KDV hariç teklif tutarı; KDV seçimi yapılmamış eski kayıtta tutar olduğu gibi kalır. */
+export function netQuote(job:{quote_cents:number;vat_mode?:string|null;vat_rate?:number|null}){return job.vat_mode&&job.vat_rate!=null?Math.round(job.quote_cents*100/(100+Number(job.vat_rate))):job.quote_cents;}
+export function totals(job:{quote_cents:number;labor_cents:number;parts_cents:number;travel_cents:number;paid_cents:number;vat_mode?:string|null;vat_rate?:number|null}){const cost=job.labor_cents+job.parts_cents+job.travel_cents;return {cost_cents:cost,margin_cents:netQuote(job)-cost,remaining_cents:Math.max(0,job.quote_cents-job.paid_cents)};}
+export async function serviceJob(id:string,organizationId:string){return getDb().prepare(`SELECT w.title,w.description,w.customer_name,w.location,w.scheduled_date,w.order_number,w.assigned_to,s.*,a.name AS asset_name,a.asset_code,c.phone AS customer_phone,c.email AS customer_email,c.address AS customer_address,c.tax_number AS customer_tax_number,c.tax_office AS customer_tax_office
  FROM service_jobs s JOIN work_orders w ON w.id=s.id AND w.organization_id=s.organization_id
+ LEFT JOIN customers c ON c.id=s.customer_id AND c.organization_id=s.organization_id
  LEFT JOIN assets a ON a.id=s.asset_id AND a.organization_id=s.organization_id WHERE s.id=? AND s.organization_id=?`).bind(id,organizationId).first<Record<string,unknown>>();}

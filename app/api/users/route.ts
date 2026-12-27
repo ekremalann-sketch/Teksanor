@@ -3,6 +3,7 @@ import { getCurrentUser, hashPassword } from "@/lib/auth";
 import { auditStatement, createId, getDb } from "@/lib/db";
 import { canManageOrganization, requireOrganization } from "@/lib/tenancy";
 import { rejectCrossSiteMutation } from "@/lib/security";
+import { isFieldStaff } from "@/lib/service-staff";
 import { accessRules, type AccessProfile } from "@/lib/access";
 
 export async function POST(request: Request) {
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
 export async function GET(request:Request){
  const user=await getCurrentUser(request);if(!user)return NextResponse.json({error:"Oturum gerekli."},{status:401});
  try{const {organization}=await requireOrganization(request,user);if(!canManageOrganization(user,organization))throw new Error();
- const rows=await getDb().prepare(`SELECT u.id,u.username,u.full_name,m.role,m.active,a.access_profile,a.job_role,a.department FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN organization_member_access a ON a.organization_id=m.organization_id AND a.user_id=m.user_id WHERE m.organization_id=? ORDER BY m.active DESC, u.full_name`).bind(organization.id).all();
- return NextResponse.json({users:rows.results,currentUserId:user.id,organizationId:organization.id},{headers:{"Cache-Control":"no-store"}});
+ const rows=await getDb().prepare(`SELECT u.id,u.username,u.full_name,m.role,m.active,a.access_profile,a.job_role,a.department,a.field_staff FROM organization_members m JOIN users u ON u.id=m.user_id LEFT JOIN organization_member_access a ON a.organization_id=m.organization_id AND a.user_id=m.user_id WHERE m.organization_id=? ORDER BY m.active DESC, u.full_name`).bind(organization.id).all<{role:string;access_profile:string|null;department:string|null;field_staff:number|null}>();
+ return NextResponse.json({users:rows.results.map(row=>({...row,field:isFieldStaff({profile:row.access_profile??(row.role==="owner"?"owner":row.role==="admin"?"company_admin":"employee"),department:row.department,field_staff:row.field_staff})})),currentUserId:user.id,organizationId:organization.id},{headers:{"Cache-Control":"no-store"}});
  }catch{return NextResponse.json({error:"Firma yöneticisi yetkisi gerekli."},{status:403});}
 }

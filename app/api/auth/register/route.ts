@@ -53,6 +53,8 @@ export async function POST(request: Request) {
       database.prepare(`INSERT INTO organization_period_summaries
         (id, organization_id, period, sort_order) VALUES (?, ?, 'Başlangıç dönemi', 1)`)
         .bind(createId("summary"), organizationId),
+      // Yeni firmada saha ekibi kendi işinde tahsilat girebilir ve parça ayırabilir; yönetici "İş aşamaları" ekranından kapatabilir.
+      database.prepare("INSERT INTO service_settings (organization_id, staff_payments, staff_reserve, updated_by) VALUES (?, 1, 1, ?)").bind(organizationId, userId),
       // Denetim kaydı aynı toplu işlemde: kayıt yazılamazsa hesap ve çalışma alanı da oluşmaz.
       auditStatement(userId, "register", "organization", organizationId, `${organizationName} çalışma alanı oluşturuldu.`, organizationId),
     ]);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import type { Metadata } from "next";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { SITE_URL } from "@/lib/seo";
@@ -18,7 +19,7 @@ const capabilities = [
 ];
 
 export default function EnglishHome() {
-  return <main className="enterprise-page" lang="en">
+  return <main lang="en" id="main-content" tabIndex={-1} className="enterprise-page"><DocumentLanguage lang="en" skipLabel="Skip to content" />
     <header className="enterprise-header">
       <Link href="/en" className="enterprise-brand" aria-label="Teksanor home"><img src="/assets/teksanor-logo-dark.webp" alt="Teksanor" width={400} height={160} /></Link>
       <nav aria-label="Main navigation"><a href="#platform">Platform</a><a href="#workflow">Workflow</a><Link href="/en/trust">Trust and privacy</Link></nav>

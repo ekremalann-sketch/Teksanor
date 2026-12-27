@@ -3,6 +3,7 @@
 // Bağlantılar güncel ve çalışan adreslere gider; "Hizmet durumu" alt menüye eklendi.
 import Link from "next/link";
 import {useEffect,useState} from "react";
+import {PUBLIC_NAV} from "@/lib/public-nav";
 import {ArrowRight,CheckCircle2,ShieldCheck,Workflow,Factory,UserRound} from "lucide-react";
 const sectors=[
  {href:"/sektorler/teknik-servis",title:"Teknik servis",text:"Talep, teknisyen ataması ve müşteri onayı."},
@@ -14,11 +15,11 @@ export default function HomeLanding(){
  const[authenticated,setAuthenticated]=useState(false);
  useEffect(()=>{let active=true;fetch('/api/auth/status',{cache:'no-store'}).then(r=>r.json()).then(r=>{if(active)setAuthenticated(Boolean(r.authenticated))}).catch(()=>{});return()=>{active=false}},[]);
  const login=authenticated?'/panel':'/giris';
- return <main className="site-shell home-v2">
+ return <main id="main-content" tabIndex={-1} className="site-shell home-v2">
   <header className="site-header">
    <Link className="brand-link" href="/" aria-label="Teksanor ana sayfa"><img src="/assets/teksanor-logo.webp" alt="Teksanor" className="header-logo"/></Link>
-   <nav className="desktop-nav" aria-label="Ana menü"><Link href="/platform">Platform</Link><Link href="/sektorler">Sektörler</Link><Link href="/guven">Güven</Link><Link href="/pilot">Pilot</Link><Link href="/en" hrefLang="en">English</Link></nav>
-   <details className="public-mobile-menu"><summary>Menü</summary><nav aria-label="Mobil menü"><Link href="/platform">Platform</Link><Link href="/sektorler">Sektörler</Link><Link href="/guven">Güven merkezi</Link><Link href="/icerikler">İçgörüler</Link><Link href="/en" hrefLang="en">English</Link></nav></details>
+   <nav className="desktop-nav" aria-label="Ana menü">{PUBLIC_NAV.map(item=><Link key={item.href} href={item.href}>{item.label}</Link>)}<Link href="/en" hrefLang="en">English</Link></nav>
+   <details className="public-mobile-menu"><summary>Menü</summary><nav aria-label="Mobil menü">{PUBLIC_NAV.map(item=><Link key={item.href} href={item.href}>{item.label}</Link>)}<Link href="/en" hrefLang="en">English</Link></nav></details>
    <Link className="login-link" href={login}><UserRound aria-hidden="true" size={18}/><span>{authenticated?'Paneli aç':'Giriş yap'}</span></Link>
   </header>
   <section className="home-hero" aria-labelledby="home-title">

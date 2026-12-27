@@ -34,15 +34,17 @@ export async function POST(request: Request) {
     const body = await request.json() as Record<string, unknown>;
     const name = text(body.name);
     if (!name) return NextResponse.json({ error: "Müşteri adı gereklidir." }, { status: 400 });
+    const taxNumber = text(body.taxNumber, 20).replace(/\s/g, "");
+    if (taxNumber && !/^\d{10,11}$/.test(taxNumber)) return NextResponse.json({ error: "Vergi numarası 10, T.C. kimlik numarası 11 haneli olmalıdır." }, { status: 400 });
     const status = STATUS.includes(text(body.status)) ? text(body.status) : "lead";
     const id = createId("cust");
     await getDb().batch([
       getDb().prepare(`INSERT INTO customers
-      (id, organization_id, name, company_name, email, phone, address, sector, status, total_value, notes, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (id, organization_id, name, company_name, email, phone, address, sector, status, total_value, notes, tax_number, tax_office, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, context.organization.id, name, text(body.companyName) || null, text(body.email) || null, text(body.phone) || null,
         text(body.address, 400) || null, text(body.sector) || null, status, Math.max(0, Number(body.totalValue || 0)),
-        text(body.notes, 1200) || null, user.id),
+        text(body.notes, 1200) || null, taxNumber || null, text(body.taxOffice) || null, user.id),
       auditStatement(user.id, "create", "customer", id, `${name} müşterisi eklendi.`, context.organization.id),
     ]);
     return NextResponse.json({ ok: true, id });

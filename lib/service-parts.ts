@@ -34,6 +34,21 @@ export function partQuantity(value: unknown): number | null {
  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= 10_000 ? n : null;
 }
 
+export const PART_UNITS = ["adet", "kg", "g", "lt", "m", "m2", "m3", "takım", "paket"] as const;
+export const cleanUnit = (value: unknown): string | null => PART_UNITS.find((unit) => unit === value) ?? null;
+/** Sayılan birimler bölünmez; ölçülen birimlerde (kg gaz, m boru) en çok üç ondalık girilir. */
+export const isWholeUnit = (unit: string) => ["adet", "takım", "paket"].includes(unit);
+
+/** Birime uygun miktar: sayılan birimde tam sayı, ölçülen birimde 0,001–10.000 arası. "2,5" ve "2.5" kabul edilir. */
+export function unitQuantity(value: unknown, unit: string): number | null {
+ const raw = typeof value === "string" ? value.trim().replace(",", ".") : value;
+ if (isWholeUnit(unit)) return partQuantity(raw);
+ const n = typeof raw === "string" && /^\d+(\.\d{1,3})?$/.test(raw) ? Number(raw) : raw;
+ if (typeof n !== "number" || !Number.isFinite(n) || n <= 0 || n > 10_000) return null;
+ const rounded = Math.round(n * 1000) / 1000;
+ return rounded > 0 && Math.abs(rounded - n) < 1e-9 ? rounded : null;
+}
+
 /** İstemcinin ürettiği tekrar koruma kimliği: 8–100 karakter, yalnız harf, rakam, - ve _. */
 export function partRequestId(value: unknown): string | null {
  return typeof value === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(value) ? value : null;

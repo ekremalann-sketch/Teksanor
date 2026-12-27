@@ -7,11 +7,13 @@ import {ensureServiceColumns,serviceJob} from "@/lib/service";
 import {rejectCrossSiteMutation} from "@/lib/security";
 import {recordRead} from "@/lib/read-audit";
 import {partRequestId} from "@/lib/service-parts";
+import {serviceSettings} from "@/lib/service-settings";
 import {paymentAmount,paymentMethod,PAYMENT_STAGES} from "@/lib/service-payments";
 
-// Servis tahsilat hareketleri. Yalnız yönetici; tutar ve kurallar sunucuda uygulanır.
+// Servis tahsilat hareketleri. Yönetici (okuma/yazma) ve finans/muhasebe (salt okunur görüntüleme); tutar ve kurallar sunucuda uygulanır.
 const txt=(v:unknown,max=200)=>String(v??"").trim().slice(0,max);
 const MANAGERS=["owner","company_admin","ceo","manager"];
+const PAYMENT_VIEWERS=[...MANAGERS,"finance"];
 const fail=(error:string,status=400)=>NextResponse.json({error},{status});
 
 export async function GET(request:Request){return handle(request);}
@@ -24,18 +26,21 @@ async function handle(request:Request){
  try{
   await ensureServiceColumns();
   const access=await getMemberAccess(user,organization);const db=getDb();const org=organization.id;
-  if(!MANAGERS.includes(access.profile))return fail("Tahsilat kayıtlarını yönetici yönetir.",403);
+  const manage=MANAGERS.includes(access.profile);
+  // Teknisyen yalnız firma izin verdiyse ve yalnız kendi işinde tahsilat girer; iade ve iptal yöneticidedir.
+  const fieldOnly=request.method==="POST"?!manage:!PAYMENT_VIEWERS.includes(access.profile);
+  if(fieldOnly&&!(access.profile==="employee"&&(await serviceSettings(org)).staffPayments))return fail("Tahsilat kayıtlarını yönetici veya finans ekibi görüntüler.",403);
 
   if(request.method==="GET"){
    const jobId=txt(new URL(request.url).searchParams.get("jobId"),100);
-   const job=await serviceJob(jobId,org);if(!job)return fail("Servis kaydı bulunamadı.",404);
+   const job=await serviceJob(jobId,org);if(!job||(fieldOnly&&job.assigned_user_id!==user.id))return fail("Servis kaydı bulunamadı.",404);
    const rows=await db.prepare(`SELECT p.id,p.kind,p.amount_cents,p.method,p.reason,p.reverses_id,p.created_at,u.full_name AS actor,
      EXISTS(SELECT 1 FROM service_payments v WHERE v.reverses_id=p.id) AS voided
      FROM service_payments p JOIN users u ON u.id=p.actor_id WHERE p.organization_id=? AND p.job_id=? ORDER BY p.created_at DESC,p.id LIMIT 500`).bind(org,jobId).all<{kind:string;amount_cents:number}>();
    const ledger=rows.results.reduce((sum,row)=>sum+(row.kind==="payment"?row.amount_cents:-row.amount_cents),0);
    await recordRead(user.id,org,"service-payments:job");
    return NextResponse.json({
-    payments:rows.results,paidCents:Number(job.paid_cents),quoteCents:Number(job.quote_cents),
+    manage,payments:rows.results,paidCents:Number(job.paid_cents),quoteCents:Number(job.quote_cents),
     // Bu özellikten önce toplam alanına yazılmış tahsilat; hareket olarak görünmez ama toplamda korunur.
     legacyCents:Number(job.paid_cents)-ledger,
    },{headers:{"Cache-Control":"private, no-store"}});
@@ -43,12 +48,13 @@ async function handle(request:Request){
 
   const b=await request.json() as Record<string,unknown>;
   const requestId=partRequestId(b.requestId);if(!requestId)return fail("İstek kimliği eksik. Sayfayı yenileyip tekrar deneyin.");
-  const jobId=txt(b.jobId,100);const job=await serviceJob(jobId,org);if(!job)return fail("Servis kaydı bulunamadı.",404);
+  const jobId=txt(b.jobId,100);const job=await serviceJob(jobId,org);if(!job||(fieldOnly&&job.assigned_user_id!==user.id))return fail("Servis kaydı bulunamadı.",404);
   const seen=async()=>db.prepare("SELECT 1 FROM service_payments WHERE organization_id=? AND request_id=?").bind(org,requestId).first();
   if(await seen())return NextResponse.json({ok:true,duplicate:true});
   if(Number(b.version)!==Number(job.version))return fail("Kayıt başka bir işlemle güncellendi. Yenileyin.",409);
   if(!PAYMENT_STAGES.includes(String(job.stage)))return fail("Bu aşamada tahsilat hareketi kaydedilemez.");
 
+  if(fieldOnly&&b.action!=="payment-add")return fail("İade ve iptal kaydını yönetici girer.",403);
   const reason=txt(b.reason,500);let kind:"payment"|"refund"|"void";let amount:number;let method="diger";let reverses:string|null=null;
   if(b.action==="payment-add"){
    const a=paymentAmount(b.amountCents);const m=paymentMethod(b.method);

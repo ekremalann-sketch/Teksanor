@@ -1,6 +1,6 @@
-import Link from "next/link";
-import { ArrowLeft, SearchX } from "lucide-react";
+import { SearchX } from "lucide-react";
+import { NotFoundLinks } from "@/components/NotFoundLinks";
 
 export default function NotFound() {
-  return <main className="app-error-page"><section><img src="/assets/teksanor-logo.webp" alt="Teksanor" /><div className="app-error-icon"><SearchX /></div><span>SAYFA BULUNAMADI</span><h1>Aradığınız içerik taşınmış veya henüz yayınlanmamış olabilir.</h1><p>Bağlantıyı kontrol edebilir ya da güvenle ana sayfaya dönerek Teksanor çözümlerini incelemeye devam edebilirsiniz.</p><div><Link href="/"><ArrowLeft size={17} /> Ana sayfaya dön</Link></div></section></main>;
+  return <main id="main-content" tabIndex={-1} className="app-error-page"><section><img src="/assets/teksanor-logo.webp" alt="Teksanor" /><div className="app-error-icon"><SearchX aria-hidden="true" /></div><span>SAYFA BULUNAMADI</span><h1>Aradığınız sayfa taşınmış veya kaldırılmış olabilir.</h1><NotFoundLinks /></section></main>;
 }

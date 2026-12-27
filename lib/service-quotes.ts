@@ -24,7 +24,7 @@ export function quoteLines(input: unknown): QuoteLine[] | null {
 }
 
 export function quoteSnapshot(db: Database, organizationId: unknown, jobId: unknown, jobVersion: unknown) {
- return db.prepare(`SELECT revision, lines, total_cents, reason FROM service_quote_versions
+ return db.prepare(`SELECT revision, lines, total_cents, reason, vat_mode, vat_rate, net_cents, vat_cents FROM service_quote_versions
   WHERE organization_id=? AND job_id=? AND job_version<=? ORDER BY job_version DESC LIMIT 1`)
-  .bind(organizationId, jobId, jobVersion).first<{revision:number; lines:string; total_cents:number; reason:string}>();
+  .bind(organizationId, jobId, jobVersion).first<{revision:number; lines:string; total_cents:number; reason:string; vat_mode:string|null; vat_rate:number|null; net_cents:number|null; vat_cents:number|null}>();
 }

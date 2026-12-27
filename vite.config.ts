@@ -13,6 +13,11 @@ function resolveCommit(): string {
 
 export default defineConfig({
   define: { __TEKSANOR_COMMIT__: JSON.stringify(resolveCommit()) },
+  build: {
+    rolldownOptions: {
+      external: ["@aws-sdk/client-s3"],
+    },
+  },
   server: {
     host: "0.0.0.0",
     allowedHosts: ["terminal.local"],

@@ -1,8 +1,8 @@
 "use client";
 import {goToLogin,goToMfaSetup} from "@/lib/workspace-navigation";
 import { organizationFetch, rememberOrganization, storedOrganization } from "@/lib/org-client";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import CorporateShell from "@/components/CorporateShell";
 import "../servis/service.css";
 import "./birimler.css";
 import { ScreenHelpBox } from "@/components/shared/ScreenHelpBox";
@@ -58,11 +58,16 @@ export default function DepartmentsPage() {
     scrollTo(0, 0);
   };
   const showNetwork = () => { const url = new URL(location.href); url.searchParams.delete("birim"); url.searchParams.set("gorunum", "ag"); history.pushState(null, "", url); setSlug(""); setView("ag"); scrollTo(0, 0); };
-  if (slug) return <DepartmentWorkspace key={slug} slug={slug} onBack={() => open("")} onOpen={open} />;
   const showView = (v: string) => { const url = new URL(location.href); url.searchParams.delete("birim"); url.searchParams.set("gorunum", v); history.pushState(null, "", url); setSlug(""); setView(v); scrollTo(0, 0); };
-  if (view === "ag") return <NetworkView onOpen={open} onBack={() => open("")} />;
-  if (view === "rapor") return <ReportView onOpen={open} onBack={() => open("")} />;
-  return <Overview onOpen={open} onNetwork={showNetwork} onReport={() => showView("rapor")} />;
+  const title = slug ? `Departman Akışları · ${slug.toLocaleUpperCase("tr-TR")}` : view === "ag" ? "Departman Süreç Ağı" : view === "rapor" ? "Departman Performans Raporu" : "Departman Akışları";
+  const content = slug
+    ? <DepartmentWorkspace key={slug} slug={slug} onBack={() => open("")} onOpen={open} />
+    : view === "ag"
+      ? <NetworkView onOpen={open} onBack={() => open("")} />
+      : view === "rapor"
+        ? <ReportView onOpen={open} onBack={() => open("")} />
+        : <Overview onOpen={open} onNetwork={showNetwork} onReport={() => showView("rapor")} />;
+  return <CorporateShell activeHref="/birimler" title={title} moduleBadge="Birim süreçleri">{content}</CorporateShell>;
 }
 
 function Overview({ onOpen, onNetwork, onReport }: { onOpen: (slug: string) => void; onNetwork: () => void; onReport: () => void }) {
@@ -74,7 +79,7 @@ function Overview({ onOpen, onNetwork, onReport }: { onOpen: (slug: string) => v
   const sorted = useMemo(() => [...(data?.departments || [])].filter((d) => filter === "all" || d[filter] > 0).sort((a, b) => (b.overdue + b.blocked) - (a.overdue + a.blocked) || b.open - a.open), [data, filter]);
   const pick = (f: Filter) => () => setFilter(filter === f ? "all" : f);
   return <main className="service-shell dept-shell">
-    <header className="service-header dept-header"><div><Link href="/panel">← Yönetim paneli</Link><h1>Birimler</h1><p>{data ? `${data.organization.name} · ${data.label}` : "Yükleniyor"} · Bir birime tıklayın, ekran o birimin çalışma alanına dönsün.</p></div>
+    <header className="service-header dept-header"><div><h1>Birimler</h1><p>{data ? `${data.organization.name} · ${data.label}` : "Yükleniyor"} · Bir birime tıklayın, ekran o birimin çalışma alanına dönsün.</p></div>
       <div className="dept-header-actions"><button type="button" onClick={onNetwork}>Süreç ağını göster</button><button type="button" onClick={onReport}>Performans raporu</button></div></header>
     <p className="service-message" role="status">{msg}</p>
     <ScreenHelpBox screen="birimler" />
@@ -85,9 +90,9 @@ function Overview({ onOpen, onNetwork, onReport }: { onOpen: (slug: string) => v
       <Kpi label="Beklemede" value={totals.blocked} tone={totals.blocked ? "amber" : undefined} active={filter === "blocked"} onClick={pick("blocked")} />
     </section>}
     {filter !== "all" && <p className="dept-filter">Yalnız {FILTER_LABEL[filter].toLocaleLowerCase("tr-TR")} olan birimler gösteriliyor. <button type="button" onClick={() => setFilter("all")}>Filtreyi kaldır</button></p>}
-    {data && totals.open === 0 && ["Firma sahibi", "Firma yöneticisi", "Platform yetkilisi"].includes(data.label) && <div className="dept-empty"><h2>Henüz süreç yok</h2><p>Ekranların nasıl çalıştığını görmek için örnek süreçler ekleyebilirsiniz. Başlıkları “[Örnek]” ile başlar; iptal ederek kaldırabilirsiniz.</p><div className="service-actions"><button type="button" className="primary" onClick={() => call("/api/departments", { method: "POST", body: JSON.stringify({ action: "demo.seed" }) }).then(() => call<{ departments: Summary[]; label: string; organization: { name: string } }>("/api/departments").then(setData)).catch((e) => setMsg(e.message))}>Örnek süreçleri ekle</button></div></div>}
+    {data && totals.open === 0 && <div className="dept-empty"><h2>Henüz açık süreç yok</h2><p>Aşağıdan bir birim seçip ilk süreci başlatın; onaylandıkça sıradaki birime kendiliğinden geçer.</p></div>}
     <section className="dept-tiles" aria-label="Birim listesi">
-      {sorted.map((d) => <button type="button" key={d.slug} className={`dept-tile ${d.overdue ? "alert" : ""}`} onClick={() => onOpen(d.slug)} aria-label={`${d.short} (${d.name}): ${d.open} açık, ${d.overdue} geciken. Birimi aç`}>
+      {sorted.map((d) => <button type="button" key={d.slug} className={`dept-tile ${d.overdue ? "alert" : ""}`} onClick={() => onOpen(d.slug)}>
         <span className="dept-tile-head"><b>{d.short}</b>{d.role === "member" && <em>Talep</em>}</span>
         <span className="dept-tile-name">{d.name}</span>
         <span className="dept-tile-mission">{d.mission}</span>

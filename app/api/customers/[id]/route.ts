@@ -1,6 +1,7 @@
 import {recordRead} from "@/lib/read-audit";
 import { NextResponse } from "next/server";
-import { errorStatus } from "@/lib/access";
+import { canView, errorStatus, getMemberAccess } from "@/lib/access";
+import { loadFlow } from "@/lib/flow-store";
 import { getCurrentUser } from "@/lib/auth";
 import { auditStatement, getDb } from "@/lib/db";
 import { requireOrganization } from "@/lib/tenancy";
@@ -22,7 +23,14 @@ export async function GET(request: Request, routeContext: { params: Promise<{ id
       "SELECT * FROM customer_interactions WHERE customer_id = ? AND organization_id = ? ORDER BY interaction_date DESC, created_at DESC")
       .bind(id, context.organization.id).all();
     await recordRead(user.id,context.organization.id,`customers:${id}`);
-    return NextResponse.json({ customer, interactions: interactions.results });
+    // Müşteri kartında servis geçmişi ve cihaz parkı; servis işleri yalnız iş emri görebilen role döner.
+    const access = await getMemberAccess(user, context.organization);
+    const seesJobs = ["owner", "company_admin", "ceo", "manager"].includes(access.profile);
+    const jobs = seesJobs ? (await getDb().prepare(`SELECT s.id, w.order_number, w.title, s.stage, w.scheduled_date FROM service_jobs s JOIN work_orders w ON w.id = s.id
+      WHERE s.customer_id = ? AND s.organization_id = ? ORDER BY w.created_at DESC LIMIT 50`).bind(id, context.organization.id).all<{ stage: string }>()).results : [];
+    const labels = seesJobs && jobs.length ? Object.fromEntries((await loadFlow(getDb(), context.organization.id)).stages.map((stage) => [stage.key, stage.label])) : {};
+    const assets = canView(access, "assets") ? (await getDb().prepare("SELECT id, asset_code, name, location FROM assets WHERE customer_id = ? AND organization_id = ? ORDER BY name LIMIT 100").bind(id, context.organization.id).all()).results : [];
+    return NextResponse.json({ customer, interactions: interactions.results, jobs: jobs.map((job) => ({ ...job, stage_label: labels[job.stage] ?? job.stage })), assets });
   } catch (error) {
     return NextResponse.json({ error: "Müşteri alınamadı." }, { status: 403 });
   }
@@ -39,10 +47,12 @@ export async function PUT(request: Request, routeContext: { params: Promise<{ id
     const existing = await getDb().prepare("SELECT * FROM customers WHERE id = ? AND organization_id = ?")
       .bind(id, context.organization.id).first<Record<string, unknown>>();
     if (!existing) return NextResponse.json({ error: "Müşteri bulunamadı." }, { status: 404 });
+    const taxNumber = text(body.taxNumber, 20).replace(/\s/g, "");
+    if (taxNumber && !/^\d{10,11}$/.test(taxNumber)) return NextResponse.json({ error: "Vergi numarası 10, T.C. kimlik numarası 11 haneli olmalıdır." }, { status: 400 });
     const status = STATUS.includes(text(body.status)) ? text(body.status) : String(existing.status);
     await getDb().batch([
       getDb().prepare(`UPDATE customers SET name = ?, company_name = ?, email = ?, phone = ?, address = ?, sector = ?,
-      status = ?, total_value = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ?`)
+      status = ?, total_value = ?, notes = ?, tax_number = ?, tax_office = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ?`)
       .bind(text(body.name) || String(existing.name),
         body.companyName !== undefined ? text(body.companyName) || null : existing.company_name,
         body.email !== undefined ? text(body.email) || null : existing.email,
@@ -50,7 +60,8 @@ export async function PUT(request: Request, routeContext: { params: Promise<{ id
         body.address !== undefined ? text(body.address, 400) || null : existing.address,
         body.sector !== undefined ? text(body.sector) || null : existing.sector,
         status, Number(body.totalValue ?? existing.total_value ?? 0),
-        body.notes !== undefined ? text(body.notes, 1200) || null : existing.notes, id, context.organization.id),
+        body.notes !== undefined ? text(body.notes, 1200) || null : existing.notes,
+        body.taxNumber !== undefined ? taxNumber || null : existing.tax_number, body.taxOffice !== undefined ? text(body.taxOffice) || null : existing.tax_office, id, context.organization.id),
       auditStatement(user.id, "update", "customer", id, `${existing.name} müşterisi güncellendi.`, context.organization.id),
     ]);
     return NextResponse.json({ ok: true });

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import type { Metadata } from "next";
 import { SITE_URL } from "@/lib/seo";
 
@@ -17,7 +18,7 @@ const rows = [
   ["Privacy requests", "No destructive name-based anonymisation exposed", "Verified identity, record scope, retention and review needed"],
 ];
 
-export default function EnglishTrust(){return <main className="enterprise-page" lang="en">
+export default function EnglishTrust(){return <main lang="en" id="main-content" tabIndex={-1} className="enterprise-page"><DocumentLanguage lang="en" skipLabel="Skip to content" />
   <header className="enterprise-header"><Link className="enterprise-brand" href="/en"><img src="/assets/teksanor-logo-dark.webp" alt="Teksanor" width={400} height={160}/></Link><nav aria-label="Main navigation"><Link href="/en">Platform</Link><Link href="/en/trust">Trust and privacy</Link></nav><div className="enterprise-actions"><Link href="/guven" hrefLang="tr">Türkçe</Link></div></header>
   <section className="enterprise-hero center"><span className="enterprise-kicker">EVIDENCE BEFORE CLAIMS</span><h1>Security controls have a status, a limit and a test.</h1><p>Every deployment starts with a scoped pilot. Code checks and passing tests do not establish legal compliance, certification or safety for live personal data.</p></section>
   <section className="enterprise-table-wrap" tabIndex={0} role="region" aria-label="Security and privacy status"><table className="enterprise-table"><thead><tr><th>Area</th><th>Current evidence</th><th>Open work</th></tr></thead><tbody>{rows.map(([area,evidence,open])=><tr key={area}><td>{area}</td><td>{evidence}</td><td>{open}</td></tr>)}</tbody></table></section>

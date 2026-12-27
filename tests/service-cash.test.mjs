@@ -60,3 +60,15 @@ test('#53: CSV — eksi tutarlar sayı kalır, formül gibi başlayan metin yine
  assert.equal(csvCell('-125,50'),'-125,50');assert.equal(csvCell('-3.00'),'-3.00');assert.equal(csvCell('42'),'42');
  assert.equal(csvCell('-1+1'),"'-1+1");assert.equal(csvCell('=SUM(A1)'),"'=SUM(A1)");assert.equal(csvCell('@x'),"'@x");
 });
+
+await test('finans/muhasebe rolü kasa ve tahsilat hareketlerini salt okunur görür, değişiklik yapamaz',async()=>{
+ await h.user('fin','a','member','finance');
+ const jobId=await newJob('Sentetik finans görünürlük');
+ assert.equal((await pay(jobId,15000,'havale')).status,200);
+ const cashRes=await cash('fin');assert.equal(cashRes.status,200);
+ const payRes=await api.payments.GET(req('fin','/api/service/payments?jobId='+encodeURIComponent(jobId),'GET',undefined,'a'));
+ assert.equal(payRes.status,200);
+ assert.equal((await expense({description:'Finans yazma denemesi',amountCents:100},'fin')).status,403);
+ assert.equal((await api.payments.POST(req('fin','/api/service/payments','POST',{action:'payment-add',jobId,version:job(jobId).version,amountCents:100,method:'nakit',requestId:rid()},'a'))).status,403);
+});
+

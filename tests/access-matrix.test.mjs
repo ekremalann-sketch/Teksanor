@@ -12,7 +12,7 @@ const h=await createHarness('access-matrix',{
   procurement:'./app/api/procurement/route.ts', customers:'./app/api/customers/route.ts', customer:'./app/api/customers/[id]/route.ts',
   interactions:'./app/api/customers/[id]/interactions/route.ts', employees:'./app/api/employees/route.ts', risks:'./app/api/risks/route.ts',
   automations:'./app/api/automations/route.ts', uploads:'./app/api/uploads/route.ts', notifications:'./app/api/notifications/route.ts',
-  jobs:'./app/api/service/jobs/route.ts', taskId:'./app/api/tasks/[id]/route.ts', riskId:'./app/api/risks/[id]/route.ts', workOrderId:'./app/api/work-orders/[id]/route.ts', paymentId:'./app/api/payments/[id]/route.ts', employeeId:'./app/api/employees/[id]/route.ts', assetId:'./app/api/assets/[id]/route.ts', chat:'./app/api/agents/chat/route.ts', qr:'./app/api/service/qr/route.ts',
+  jobs:'./app/api/service/jobs/route.ts', taskId:'./app/api/tasks/[id]/route.ts', riskId:'./app/api/risks/[id]/route.ts', workOrderId:'./app/api/work-orders/[id]/route.ts', paymentId:'./app/api/payments/[id]/route.ts', employeeId:'./app/api/employees/[id]/route.ts', assetId:'./app/api/assets/[id]/route.ts', chat:'./app/api/agents/chat/route.ts', qr:'./app/api/service/qr/route.ts', hakedis:'./app/api/hakedis/route.ts',
 });
 const {sql,api,req,ctx}=h;
 const USERS=[['boss','a','owner','owner'],['admin','a','admin','company_admin'],['ceo','a','member','ceo'],['manager','a','member','manager'],['finance','a','member','finance'],['hr','a','member','hr'],['it','a','member','it'],['employee','a','member','employee'],['outsider','b','owner','owner']];
@@ -22,7 +22,8 @@ for(const u of USERS)await h.user(...u);
 const ownerOf={a:'boss',b:'outsider'};
 function seed(org){
   const tables=sql.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name).filter(t=>!['organization_members','organization_member_access','organization_profiles','organization_reference_rates','service_approvals','service_jobs','service_job_checklists','service_payment_history','service_quote_versions','service_visits','service_job_parts','service_part_movements','service_payments','service_tracking','service_expenses','service_flows','service_stage_approvals'].includes(t));
-  for(const t of ['assets','customers',...tables.filter(x=>!['assets','customers','department_process_events'].includes(x)),'department_process_events']){
+  const late=['department_process_events','hakedis_contracts','hakedis_boq_items','hakedis_reports','hakedis_measurements','hakedis_report_editors','receivables','receivable_payments'];
+  for(const t of ['assets','customers',...tables.filter(x=>!['assets','customers',...late].includes(x)),...late.filter(x=>tables.includes(x))]){
     const cols=sql.prepare(`PRAGMA table_info(${t})`).all();if(!cols.some(c=>c.name==='organization_id'))continue;
     const values={};
     for(const c of cols){
@@ -30,6 +31,10 @@ function seed(org){
       else if(c.name==='id'&&!c.type.includes('INT'))values.id=`${t}-${org}`;
       else if(c.name==='asset_id')values[c.name]=`assets-${org}`;
       else if(c.name==='customer_id')values[c.name]=`customers-${org}`;
+      else if(c.name==='contract_id')values[c.name]=`hakedis_contracts-${org}`;
+      else if(c.name==='report_id')values[c.name]=`hakedis_reports-${org}`;
+      else if(c.name==='boq_item_id')values[c.name]=`hakedis_boq_items-${org}`;
+      else if(c.name==='receivable_id')values[c.name]=`receivables-${org}`;
       else if(['uploaded_by','created_by','user_id'].includes(c.name))values[c.name]=ownerOf[org];
       else if(c.notnull&&c.dflt_value===null&&!c.pk)values[c.name]=/INT|REAL/.test(c.type)?1:`SECRET-${org}-${t}`;
       else if(/name|title|summary|content|note|description/.test(c.name)&&c.type==='TEXT')values[c.name]=`SECRET-${org}-${t}`;
@@ -37,6 +42,11 @@ function seed(org){
     if(t==='attachments'){values.record_type='employee';values.record_id=`employees-${org}`;values.file_name=`SECRET-${org}-bordro.pdf`;}
     if(t==='agent_chats'){values.agent_name='Yönetim';values.access_scope=api.access.accessRules.owner.view.slice().sort().join(',');}
     if(t==='notifications')values.is_read=0;
+    if(t==='tax_settings')Object.assign(values,{kind:'damga',effective_from:'2026-01-01'});
+    if(t==='receivables')values.source_type='hakedis';
+    if(t==='service_counters')values.year='2026';
+    if(t==='maintenance_jobs')Object.assign(values,{plan_id:`maintenance_plans-${org}`,due_date:'2026-01-01'});
+    if(t==='service_customer_links')values.code_hash=`links-${org}`;
     if(t==='department_process_events')values.process_id=`department_processes-${org}`;
     const keys=Object.keys(values);
     sql.prepare(`INSERT INTO ${t}(${keys.join(',')}) VALUES(${keys.map(()=>'?').join(',')})`).run(...keys.map(k=>values[k]));
@@ -68,6 +78,7 @@ const ENDPOINTS=[
   ['notifications','/api/notifications',()=>api.notifications.GET,null],
   ['service','/api/service/jobs',()=>api.jobs.GET,'work-orders'],
   ['agents','/api/agents/chat?agent=Y%C3%B6netim',()=>api.chat.GET,'agents'],
+  ['hakedis','/api/hakedis',()=>api.hakedis.GET,'payments'],
 ];
 const profileOf=Object.fromEntries(USERS.map(u=>[u[0],u[3]]));
 const canView=(user,module)=>!module||api.access.accessRules[profileOf[user]].view.includes(module);

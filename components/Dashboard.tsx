@@ -1,8 +1,10 @@
 "use client";
 import {goToLogin,goToMfaSetup} from "@/lib/workspace-navigation";
-import { mainMenu, otherModules } from "@/lib/menu";
+import CorporateShell from "./CorporateShell";
+import { mainMenu } from "@/lib/menu";
+import { homeFor } from "@/lib/role-navigation";
 import { todayAlerts } from "@/lib/today-alerts";
-import { forgetOrganization, rememberOrganization, signOut } from "@/lib/org-client";
+import { forgetOrganization, rememberOrganization} from "@/lib/org-client";
 import Field from "@/components/shared/Field";
 import ExportMenu from "@/components/shared/ExportMenu";
 import { runLimited } from "@/lib/request-pool";
@@ -10,15 +12,15 @@ import { filterList, listScope } from "@/lib/list-filter";
 import AttentionStrip from "./shared/AttentionStrip";
 import DepartmentWorkspace from "./DepartmentWorkspace";
 
-import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { accessRules, homeFor, type AccessProfile } from "@/lib/access-rules";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { accessRules, type AccessProfile } from "@/lib/access-rules";
 import { useModalKeys } from "./shared/useModalKeys";
 import { ScreenHelpBox } from "./shared/ScreenHelpBox";
 import {
-  AlertOctagon, AlertTriangle, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bell, Bot, BriefcaseBusiness, Building2, Check,
+  AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Banknote, BarChart3, Bot, BriefcaseBusiness, Building2, Check,
   CheckSquare, CircleDollarSign, Coins, CreditCard, Database, Download, FileSpreadsheet, Files,
-  CalendarCheck2, Factory, Gauge, HandCoins, Landmark, LayoutDashboard, LogOut, MapPin, Menu, MoreHorizontal, Plus, Search,
-  Inbox, KeyRound, Pencil, Settings, ShieldCheck, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Users2, WalletCards, Workflow, Wrench, X, Zap,
+  CalendarCheck2, Factory, Gauge, HandCoins, Landmark, LayoutDashboard, MapPin, MoreHorizontal, Plus, Search,
+  Inbox, Pencil, Settings, ShieldCheck, ShoppingCart, Trash2, Upload, UserPlus, Users, Users2, WalletCards, Workflow, Wrench, X, Zap,
 } from "lucide-react";
 import {
   TasksView, WorkOrdersView, FieldVisitsView, ProcurementView, CrmView, HrView, RisksView, AutomationsView,
@@ -28,6 +30,9 @@ import {
 import { AssetsView, MaintenanceView, type Asset, type MaintenancePlan } from "./modules/AssetMaintenanceModules";
 import { paymentImportPayload } from "@/lib/finance";
 import FlowsCard from "./home/FlowsCard";
+import { UserFields } from "./shared/UserFields";
+import { SectorQuestion } from "./home/SectorQuestion";
+import { ServiceReport } from "./modules/ServiceReport";
 import { TodayCard } from "./home/TodayCard";
 import { DEPARTMENTS } from "@/lib/department-catalog";
 
@@ -56,12 +61,13 @@ const ACTIVITY_TARGET: Record<string, string> = {
   department_process: "/birimler", work_order: "/servis", field_visit: "field-visits", task: "tasks", project: "projects", risk: "risks",
   procurement_request: "procurement", employee: "hr", customer: "crm", customer_interaction: "crm", asset: "assets", maintenance_plan: "maintenance",
   payment_record: "payments", expense: "expenses", automation_rule: "automations", user: "users", attachment: "files", organization_profile: "company",
+  hakedis_contract: "/hakedis", hakedis_report: "/hakedis",
 };
 type Activity = { id: string; full_name?: string; action: string; entity_type: string; details?: string; created_at: string };
 type FileItem = { id: string; file_name: string; content_type: string; size_bytes: number; full_name: string; created_at: string };
 type Organization = { id: string; name: string; slug: string; kind: "business" | "personal"; plan: string; subscription_status: string; trial_ends_at: string | null; membership_role: "owner" | "admin" | "member"; view_as?: boolean };
 type MemberAccess = { profile: string; jobRole: string; department: string | null; label: string; viewModules: string[]; editModules: string[] };
-type CompanyProfile = { legal_name?: string; tax_office?: string; tax_number?: string; mersis_number?: string; trade_registry_number?: string; sector?: string; phone?: string; email?: string; website?: string; address?: string; about?: string } | null;
+type CompanyProfile = { legal_name?: string; tax_office?: string; tax_number?: string; mersis_number?: string; trade_registry_number?: string; sector?: string; phone?: string; email?: string; website?: string; address?: string; about?: string; logo_data_url?: string | null; logo_mime?: string | null; brand_color?: string | null; signatory_name?: string | null; signatory_title?: string | null; bank_name?: string | null; iban?: string | null } | null;
 type DashboardData = { user: User; organization: Organization; organizations: Organization[]; profile: CompanyProfile; summaries: Summary[]; payments: Payment[]; expenses: Expense[]; attentionCount: number; activity: Activity[]; access: MemberAccess };
 type CashBalance = { id: string; account_name: string; currency: string; amount: number; note?: string; rate_used: number; rate_ready: boolean; tl_equivalent: number };
 type ManualDebt = { id: string; lender_name: string; debt_type: string; currency: string; amount: number; due_date?: string; note?: string; status: string; rate_used: number; rate_ready: boolean; tl_equivalent: number };
@@ -105,7 +111,6 @@ const navItems = [
 ] as const;
 
 // T2: Sade menü 5 madde (lib/menu.ts). Aynı işe giden ekranlar tek başlıkta toplanır ve bölümün üstünde sekme olarak görünür.
-const MENU_ICONS: Record<string, typeof LayoutDashboard> = { today: LayoutDashboard, work: CheckSquare, calendar: CalendarCheck2, customers: UserPlus, money: Landmark };
 const HOUSEHOLD_MODULES: string[] = ["financial", "payments", "treasury"];
 const TAB_LABELS: Record<string, string> = {
   tasks: "Görevler", "work-orders": "İş emirleri", "field-visits": "Saha ziyaretleri", assets: "Ekipmanlar", maintenance: "Bakım planları",
@@ -139,11 +144,8 @@ export default function Dashboard() {
   const [automations, setAutomations] = useState<AutomationRule[]>([]);
   const [departmentUnit,setDepartmentUnit] = useState("management");
   const [active, setActive] = useState("overview");
-  const [mobileNav, setMobileNav] = useState(false);
-  const [topbarPanel, setTopbarPanel] = useState<"notifications" | "settings" | "work" | null>(null);
+  const [topbarPanel, setTopbarPanel] = useState<"work" | null>(null);
   const [myWork, setMyWork] = useState<{ items: { kind: "service" | "unit" | "request"; title: string; detail: string; href: string; overdue: boolean }[]; overdue: number } | null>(null);
-  const [dueNotifications,setDueNotifications]=useState<{id:string;title:string;body:string;entity_type?:string|null;entity_id?:string|null}[]>([]);
-  const [notificationUnread, setNotificationUnread] = useState(false);
   const [search, setSearch] = useState("");
   // Arama her tuşta tüm paneli yeniden çizmesin: listeler ertelenmiş değeri kullanır (kasma önlemi).
   const deferredSearch = useDeferredValue(search);
@@ -155,7 +157,7 @@ export default function Dashboard() {
   useEffect(() => {const sync=()=>setTaskFilter(new URLSearchParams(location.hash.replace(/^#/,"")).get("filter")||"all");sync();window.addEventListener("hashchange",sync);window.addEventListener("popstate",sync);return()=>{window.removeEventListener("hashchange",sync);window.removeEventListener("popstate",sync);};}, [active]);
   const [paymentPeriod, setPaymentPeriod] = useState("all");
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
-  const [modal, setModal] = useState<"payment" | "expense" | "user" | "balance" | "manualDebt" | "rates" | "password" | "company" | "project" | null>(null);
+  const [modal, setModal] = useState<"payment" | "expense" | "user" | "balance" | "manualDebt" | "rates" | "company" | "project" | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -225,8 +227,6 @@ export default function Dashboard() {
       const panel=only || new URLSearchParams(window.location.hash.replace(/^#/,"")).get("panel") || active;
       const wanted=new Set(panel==="overview"?["projects","tasks","work-orders","field-visits","procurement","risks"]:panel==="maintenance"?["maintenance","assets"]:[panel]);
       await Promise.all([
-        fetch("/api/notifications", { headers: organizationHeaders, cache: "no-store", signal })
-          .then(async (r) => { const body = r.ok ? await r.json() : { notifications: [] }; if (epoch === loadEpoch.current) setDueNotifications(body.notifications || []); }).catch(() => { if (epoch === loadEpoch.current && !signal.aborted) setDueNotifications([]); }),
         runLimited(sources.filter(([module]) => mayView(module) && (!wanted || wanted.has(module))), async ([, url, apply]) => {
           const r = await fetch(url, { cache: "no-store", headers: organizationHeaders, signal });
           if (r.ok) { const body = await r.json() as Record<string, unknown>; if (epoch === loadEpoch.current) apply(body); }
@@ -283,32 +283,11 @@ export default function Dashboard() {
     return () => window.removeEventListener("popstate", readPanel);
   }, []);
 
-  const notificationKey = data ? `${data.activity[0]?.id ?? "none"}:${data.attentionCount}` : "";
-
-  useEffect(() => {
-    if (!data || !notificationKey) return;
-    setNotificationUnread((data.attentionCount > 0 || dueNotifications.length>0) && localStorage.getItem("teksanor_notifications_read") !== notificationKey);
-  }, [data, notificationKey, dueNotifications]);
-
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
     document.querySelector(".dashboard-main")?.scrollTo({ top: 0, behavior: "auto" });
     setTopbarPanel(null);
   }, [active]);
-
-  useEffect(() => {
-    if (!mobileNav) return;
-    const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileNav(false);
-    };
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [mobileNav]);
 
   useEffect(() => {
     if (!topbarPanel) return;
@@ -383,9 +362,9 @@ export default function Dashboard() {
     let applied = false;
     try { applied = sessionStorage.getItem("teksanor_home_applied") === "1"; sessionStorage.setItem("teksanor_home_applied", "1"); } catch { applied = true; }
     if (applied) return;
-    const home = homeFor(profile, data?.access?.department);
-    if (home === "#panel=overview") return;
-    if (home.startsWith("#panel=")) { const target = home.slice(7); window.history.replaceState({ teksanorPanel: target, teksanorPrevious: null }, "", home); window.setTimeout(() => setActive(target), 0); }
+    const home = homeFor({ profile, department: data?.access?.department });
+    if (home === "/panel#panel=overview") return;
+    if (home.startsWith("/panel#panel=")) { const target = home.slice(13); window.history.replaceState({ teksanorPanel: target, teksanorPrevious: null }, "", home); window.setTimeout(() => setActive(target), 0); }
     else window.location.replace(home);
   }, [data?.access?.profile, data?.access?.department, data?.organization.view_as]);
 
@@ -415,10 +394,6 @@ export default function Dashboard() {
     navigate("overview");
   }
 
-  async function logout() {
-    await signOut();
-  }
-
   // İşlerim sayacı: firma değişince bir kez, sonra 2 dakikada bir (sekme görünürken) güncellenir.
   useEffect(() => {
     if (!organizationId) return;
@@ -437,12 +412,6 @@ export default function Dashboard() {
     setTopbarPanel((value) => value === "work" ? null : "work");
     void loadMyWork();
   }
-  function toggleNotifications() {
-    setTopbarPanel((value) => value === "notifications" ? null : "notifications");
-    if (notificationKey) localStorage.setItem("teksanor_notifications_read", notificationKey);
-    setNotificationUnread(false);
-  }
-
   async function remove(id: string) {
     if (!window.confirm("Bu kaydı kalıcı olarak silmek istediğinizden emin misiniz?")) return;
     const response = await fetch(`/api/payments/${id}`, { method: "DELETE", headers: { "X-Organization-Id": organizationId } });
@@ -578,93 +547,36 @@ export default function Dashboard() {
   if (!data) return <div className="fatal-state"><AlertTriangle /><h1>Panel açılamadı</h1><p>{error || "Lütfen daha sonra tekrar deneyin."}</p><button onClick={() => void load()}>Tekrar dene</button></div>;
 
   const canManage = !data.organization.view_as && (data.user.role === "admin" || ["owner", "admin"].includes(data.organization.membership_role));
-  const roleLabel = data.access?.label || "Kullanıcı";
   // Rol önizlemesi: yönetici "teknisyen / finans … bu paneli nasıl görüyor?" diye bakabilir (yalnız menü ve ana ekran değişir).
   const viewModules: readonly string[] = previewProfile ? accessRules[previewProfile].view : (data.access?.viewModules ?? []);
-  const effectiveProfile = previewProfile ?? data.access?.profile ?? "employee";
   // T1: hane bütçesi ekranları (altın, ziynet, KMH, kart borcu) yalnız eski kişisel hesaplarda görünür; firma hesabında gizlidir.
   const householdHidden = data.organization.kind !== "personal";
   const visibleNavigation = navItems.filter((item) => !["departments","rd"].includes(item.id)).filter((item) => !(householdHidden && HOUSEHOLD_MODULES.includes(item.id))).filter((item) => viewModules.includes(item.id === "rd" ? "projects" : item.id));
   const viewAs = Boolean(data.organization.view_as);
   const canSee = (id: string) => visibleNavigation.some((item) => item.id === id);
   const MENU = mainMenu(canSee);
-  const MORE_IDS: string[] = otherModules(data.profile?.sector, canSee);
 
   return (
-    <div className="dashboard-shell">
-      <aside className={`dashboard-sidebar ${mobileNav ? "open" : ""}`}>
-        <div className="sidebar-brand">
-          {active !== "overview" && <button type="button" className="sidebar-panel-back" onClick={goBack} title="Önceki bölüme dön" aria-label="Önceki bölüme dön"><ArrowLeft size={20} /></button>}
-          <a className="sidebar-home" href="/panel" aria-label="Panel ana ekranı"><img src="/assets/teksanor-logo.webp" alt="Teksanor" decoding="async" /></a>
-          <button type="button" className="mobile-close" onClick={() => setMobileNav(false)} aria-label="Menüyü kapat"><X size={19} /></button>
-        </div>
-        <div className="sidebar-context">
-          <span>Çalışma alanı</span>
-          <select aria-label="Çalışma alanı seç" value={organizationId} onChange={(event) => void load(event.target.value)}>
-            {data.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}
-          </select>
-          <small>{data.organization.kind === "business" ? "Firma hesabı" : "Bireysel hesap"} · {data.organization.subscription_status === "trialing" ? "Deneme planı" : data.organization.plan}</small>
-        </div>
-        <nav className="sidebar-nav" aria-label="Ana menü">
-          {MENU.map((m) => {
-            const Icon = MENU_ICONS[m.key] ?? LayoutDashboard;
-            if (m.href) return <a key={m.key} className="nav-link" href={m.href} onClick={() => setMobileNav(false)}><Icon size={18} /><span>{m.label}</span></a>;
-            const items = visibleNavigation.filter((item) => m.ids.includes(item.id));
-            const on = m.ids.includes(active);
-            return <button key={m.key} className={on ? "active" : ""} aria-current={on ? "page" : undefined} onClick={() => { navigate(on ? active : items[0].id); setMobileNav(false); }}><Icon size={18} /><span>{m.label}</span>{m.key === "money" && data.attentionCount > 0 && <em>{data.attentionCount}</em>}</button>;
-          })}
-          <details className="nav-more" open={MORE_IDS.includes(active) || active === "admin"}>
-            <summary><MoreHorizontal size={18} /><span>Diğer</span></summary>
-            {visibleNavigation.filter((item) => MORE_IDS.includes(item.id)).map(({ id, label, icon: Icon }) => (
-              <button key={id} className={active === id ? "active" : ""} onClick={() => { navigate(id); setMobileNav(false); }}><Icon size={18} /><span>{label}</span></button>
-            ))}
-            {viewModules.includes("work-orders") && <a className="nav-link" href="/servis"><Wrench size={18} /><span>Servis masası</span></a>}
-            <a className="nav-link" href="/birimler"><Building2 size={18} /><span>Birimler ve süreçler</span></a>
-            {viewModules.includes("work-orders") && ["owner", "company_admin", "ceo", "manager"].includes(effectiveProfile) && <>
-              <a className="nav-link" href="/servis/sablonlar"><CheckSquare size={18} /><span>Form şablonları</span></a>
-              <a className="nav-link" href="/servis/akis"><Workflow size={18} /><span>İşinizin aşamaları</span></a>
-            </>}
-            {(canManage || data.user.role === "admin") && !viewAs && <button className={active === "admin" ? "active" : ""} onClick={() => { navigate("admin"); setMobileNav(false); }}><Shield size={18} /><span>Yönetim merkezi</span></button>}
-          </details>
-        </nav>
-        <div className="sidebar-security"><ShieldCheck size={19} /><span><b>Güvenli çalışma alanı</b>Finansal veriler şifreli oturumla korunur.</span></div>
-        <div className="sidebar-user"><div>{data.user.fullName.split(" ").map((item) => item[0]).join("").slice(0, 2)}</div><span><b>{data.user.fullName}</b><small>{data.user.username} · {roleLabel}</small></span><button type="button" onClick={logout} title="Çıkış yap" aria-label="Çıkış yap"><LogOut size={17} /></button></div>
-      </aside>
-      {mobileNav && <button type="button" className="sidebar-backdrop" onClick={() => setMobileNav(false)} aria-label="Menüyü kapat" />}
-
-      <main id="main-content" tabIndex={-1} className="dashboard-main">
-        <header className="dashboard-topbar">
-          <button type="button" className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Menüyü aç"><Menu size={21} /></button>
-          {active !== "overview" && <button type="button" className="mobile-panel-back" onClick={goBack} aria-label="Önceki bölüme dön"><ArrowLeft size={21} /></button>}
-          <div className="topbar-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Kayıt ara..." aria-label="Kayıt ara" /></div>
-          {(["owner", "company_admin"].includes(data.access?.profile || "") || data.user.role === "admin") && !viewAs && <label className="preview-select"><span className="sr-only">Rol gözünden önizle</span><select aria-label="Rol gözünden önizle" value={previewProfile ?? ""} onChange={(event) => { const next = (event.target.value || null) as AccessProfile | null; setPreviewProfile(next); const home = homeFor(next ?? ((data.access?.profile ?? "owner") as AccessProfile), data.access?.department); if (home.startsWith("#panel=")) navigate(home.slice(7)); }}><option value="">Kendi görünümüm</option>{(Object.keys(accessRules) as AccessProfile[]).filter((key) => key !== "owner" && key !== "company_admin").map((key) => <option key={key} value={key}>{accessRules[key].label} gözünden</option>)}</select></label>}
-          <div className={`live-service-state ${serviceHealth?.ok ? "healthy" : serviceHealth ? "attention" : "checking"}`} title={serviceHealth?.ok ? (serviceHealth.capabilities?.storage === "disabled" ? "Veritabanı ve şema hazır. Dosya yükleme bu demoda kapalı." : "Veritabanı, şema ve dosya alanı hazır") : "Bir servis bağımlılığı kontrol bekliyor"}><i /><span>{serviceHealth?.ok ? "Sistem hazır" : serviceHealth ? "Servis kontrolü" : "Kontrol ediliyor"}</span></div>
-          <div className="topbar-actions" ref={topbarActionsRef}>
-            <button type="button" className={`work-button ${topbarPanel === "work" ? "active" : ""}`} title="Bana ve birimime yönlendirilen işler" aria-label="İşlerimi aç" aria-expanded={topbarPanel === "work"} onClick={toggleWork}><Inbox size={19} /><span className="work-label">İşlerim</span>{myWork && myWork.items.length > 0 && <em className={myWork.overdue ? "late" : ""}>{myWork.items.length}</em>}</button>
-            <button type="button" className={topbarPanel === "notifications" ? "active" : ""} title="Bildirimler" aria-label="Bildirimleri aç" aria-expanded={topbarPanel === "notifications"} onClick={toggleNotifications}><Bell size={19} />{notificationUnread && <i />}</button>
-            <button type="button" className={topbarPanel === "settings" ? "active" : ""} title="Ayarlar" aria-label="Ayarları aç" aria-expanded={topbarPanel === "settings"} onClick={() => setTopbarPanel((value) => value === "settings" ? null : "settings")}><Settings size={19} /></button>
-            {topbarPanel === "work" && <div className="topbar-popover work-popover">
+    <CorporateShell
+      activeHref={active === "overview" ? "/panel" : `/panel#panel=${active}`}
+      title={PANEL_TITLES[active]?.[0] ?? navItems.find((item) => item.id === active)?.label ?? "Yönetim merkezi"}
+      organizationName={data.organization.name} revision={organizationId} onPanel={navigate}
+      previewAs={previewProfile ? { profile: previewProfile, viewModules: accessRules[previewProfile].view } : null}
+      topbarActions={<>
+        {EXPORTABLE.has(active) && <div className="topbar-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Kayıt ara..." aria-label="Kayıt ara" /></div>}
+        {(["owner", "company_admin"].includes(data.access?.profile || "") || data.user.role === "admin") && !viewAs && <label className="preview-select"><span className="sr-only">Rol gözünden önizle</span><select aria-label="Rol gözünden önizle" value={previewProfile ?? ""} onChange={(event) => { const next = (event.target.value || null) as AccessProfile | null; setPreviewProfile(next); const home = homeFor({ profile: next ?? data.access?.profile ?? "owner", department: next ? null : data.access?.department }); navigate(home.startsWith("/panel#panel=") ? home.slice(13) : "overview"); }}><option value="">Kendi görünümüm</option>{(Object.keys(accessRules) as AccessProfile[]).filter((key) => key !== "owner" && key !== "company_admin").map((key) => <option key={key} value={key}>{accessRules[key].label} gözünden</option>)}</select></label>}
+        {serviceHealth && !serviceHealth.ok && <span className="panel-service-warning" role="status">Bağlantı sorunu: bazı kayıtlar güncel olmayabilir</span>}
+        <div className="cs-pop" ref={topbarActionsRef}>
+          <button type="button" className="cs-icon-btn work-button" title="Bana ve birimime yönlendirilen işler" aria-label={`İşlerim${myWork?.items.length ? ` ${myWork.items.length}` : ""}`} aria-expanded={topbarPanel === "work"} onClick={toggleWork}><Inbox size={19} /><span className="work-label">İşlerim</span>{myWork && myWork.items.length > 0 && <em aria-hidden="true">{myWork.items.length}</em>}</button>
+          {topbarPanel === "work" && <div className="cs-popover work-popover">
               <div className="popover-head"><div><span>Size yönlendirilenler</span><b>İşlerim</b></div><button type="button" onClick={() => setTopbarPanel(null)} aria-label="İşlerimi kapat"><X size={17} /></button></div>
               {!myWork ? <p className="work-empty">Yükleniyor…</p> : myWork.items.length === 0 ? <p className="work-empty">Size veya biriminize bekleyen iş yok.</p> : <ul className="work-list">{myWork.items.map((item) => <li key={item.href}><a href={item.href} className={item.overdue ? "late" : ""}><i className={`work-kind ${item.kind}`} aria-hidden="true" /><span><b>{item.title}</b><small>{item.kind === "service" ? "Servis · " : item.kind === "unit" ? "Birim kuyruğu · " : "Talebim · "}{item.detail}{item.overdue ? " · Gecikti" : ""}</small></span></a></li>)}</ul>}
               <div className="work-foot"><a href="/servis">Servis masası</a><a href="/birimler">Birimler</a></div>
             </div>}
-            {topbarPanel === "notifications" && <div className="topbar-popover notification-popover">
-              <div className="popover-head"><div><span>Bildirim merkezi</span><b>Güncel durum</b></div><button type="button" onClick={() => setTopbarPanel(null)} aria-label="Bildirimleri kapat"><X size={17} /></button></div>
-              <div className="notification-summary"><ShieldCheck size={19} /><span><b>Güvenli oturum açık</b><small>Buradaki durum sistem sağlığı değil, yalnızca mevcut oturum bilgisidir.</small></span></div>
-              {dueNotifications.map(n=><a href={n.entity_type === "maintenance_plan" ? "/panel#panel=maintenance" : n.entity_id ? `/servis?job=${encodeURIComponent(n.entity_id)}` : "/servis"} className="notification-row" key={n.id}><span className="notification-mark warning"/><span><b>{n.title}</b><small>{n.body}</small></span></a>)}
-              {data.attentionCount > 0 ? <button type="button" className="notification-row" onClick={() => { navigate("payments"); setTopbarPanel(null); }}><span className="notification-mark warning" /><span><b>{data.attentionCount} finansal kayıt takip bekliyor</b><small>Ödemeler ve borçlar bölümünü açın.</small></span><ArrowRight size={16} /></button> : dueNotifications.length===0 ? <div className="notification-empty"><Check size={20} /><span><b>Bekleyen önemli bildirim yok</b><small>Yeni gelişmeler burada gösterilecek.</small></span></div> : null}
-              {data.activity.slice(0, 2).map((item) => <div className="notification-row static" key={item.id}><span className="notification-mark" /><span><b>{item.details || "Çalışma alanında işlem yapıldı"}</b><small>{new Date(item.created_at).toLocaleString("tr-TR")}</small></span></div>)}
-            </div>}
-            {topbarPanel === "settings" && <div className="topbar-popover settings-popover">
-              <div className="popover-head"><div><span>Hesap ve çalışma alanı</span><b>Ayarlar</b></div><button type="button" onClick={() => setTopbarPanel(null)} aria-label="Ayarları kapat"><X size={17} /></button></div>
-              <div className="settings-profile"><div>{data.user.fullName.split(" ").map((item) => item[0]).join("").slice(0, 2)}</div><span><b>{data.user.fullName}</b><small>{data.organization.name} · {roleLabel}</small></span></div>
-              {canManage && <button type="button" className="settings-row" onClick={() => { navigate("admin"); setTopbarPanel(null); }}><Users size={18} /><span><b>Yönetim merkezi</b><small>Ekip erişimlerini güvenle yönetin</small></span><ArrowRight size={16} /></button>}
-              <button type="button" className="settings-row" onClick={() => { window.location.href = "/hesap-guvenligi"; }}><ShieldCheck size={18} /><span><b>Hesap güvenliği</b><small>İsteğe bağlı iki aşamalı doğrulama ve kurtarma kodları</small></span><ArrowRight size={16} /></button>
-              <button type="button" className="settings-row" onClick={() => { setModal("password"); setTopbarPanel(null); }}><KeyRound size={18} /><span><b>Parolayı değiştir</b><small>Hesabınızın giriş parolasını yenileyin</small></span><ArrowRight size={16} /></button>
-              <button type="button" className="settings-row danger" onClick={logout}><LogOut size={18} /><span><b>Güvenli çıkış</b><small>Yalnızca bu seçenek oturumu kapatır</small></span></button>
-            </div>}
-          </div>
-        </header>
+        </div>
+      </>}
+    >
+      <div className="dashboard-main">
         <AttentionStrip organizationId={organizationId} revision={data}/>
 
         <div className="dashboard-content">
@@ -674,7 +586,7 @@ export default function Dashboard() {
           {previewProfile && !viewAs && <div className="view-as-banner preview" role="status"><span><b>Önizleme:</b> {accessRules[previewProfile].label} gözünden menü ve ana ekran. Veriler sizin yetkinizle gösteriliyor.</span><button type="button" onClick={() => setPreviewProfile(null)}>Önizlemeyi kapat</button></div>}
           <PageHeader active={active} period={latest.period} organization={data.organization} onBack={goBack} onNew={() => { setEditingPayment(null); setModal(active === "projects" ? "project" : active === "expenses" ? "expense" : "payment"); }} onImport={() => importRef.current?.click()} onExport={() => void exportList()} exportCount={exportRows().length} canAdd={["financial", "payments", "expenses", "projects"].includes(active)} />
           <ScreenHelpBox key={active} screen={active} />
-          {(() => { const m = MENU.find((x) => x.ids.includes(active)); const tabs = m ? visibleNavigation.filter((item) => m.ids.includes(item.id)) : []; return tabs.length > 1 ? <nav className="section-tabs" aria-label={`${m!.label} bölümleri`}>{tabs.map((t) => <button key={t.id} type="button" className={active === t.id ? "on" : ""} aria-current={active === t.id ? "page" : undefined} onClick={() => navigate(t.id)}>{TAB_LABELS[t.id] ?? t.label}</button>)}{m!.key === "work" && viewModules.includes("work-orders") && <a href="/servis">Servis masası →</a>}</nav> : null; })()}
+          {(() => { const m = MENU.find((x) => x.ids.includes(active)); const tabs = m ? visibleNavigation.filter((item) => m.ids.includes(item.id)) : []; return tabs.length > 1 ? <nav className="section-tabs" aria-label={`${m!.label} bölümleri`}>{tabs.map((t) => <button key={t.id} type="button" className={active === t.id ? "on" : ""} aria-current={active === t.id ? "page" : undefined} onClick={() => navigate(t.id)}>{TAB_LABELS[t.id] ?? t.label}</button>)}{m!.key === "work" && viewModules.includes("work-orders") && <a href="/servis">Servis masası →</a>}{m!.key === "money" && viewModules.includes("payments") && <a href="/hakedis">Hak edişler →</a>}</nav> : null; })()}
           <input ref={importRef} hidden type="file" accept=".xlsx,.csv" onChange={(event) => event.target.files?.[0] && void importExcel(event.target.files[0])} />
 
           {active === "overview" && <CompanyHome data={data} organizationId={organizationId} canManage={canManage} projects={projects} tasks={tasks} workOrders={workOrders} fieldVisits={fieldVisits} procurement={procurement} risks={risks} onNavigate={navigate} />}
@@ -695,11 +607,12 @@ export default function Dashboard() {
 
           {active === "financial" && <FinancialOverview data={data} latest={latest} previous={previous} debtChange={debtChange} payments={filteredPayments} canManage={canManage} onDelete={remove} onNavigate={navigate} />}
           {active === "payments" && <PaymentsView payments={filteredPayments} periods={[...new Set(data.payments.map((item) => item.period))]} selectedPeriod={paymentPeriod} onPeriodChange={setPaymentPeriod} organizationId={organizationId} isAdmin={canManage} onNew={() => { setEditingPayment(null); setModal("payment"); }} onExport={() => void exportExcel()} onSaved={async () => { notify("Satır kaydedildi; aylık özet ve raporlar yenilendi."); await load(organizationId, "payments"); }} onNavigate={navigate} onDelete={remove} />}
+          {active === "expenses" && householdHidden && ["owner", "company_admin", "ceo", "manager", "finance"].includes(data.access?.profile) && <ServiceReport compact organizationId={organizationId} />}
           {active === "expenses" && <ExpensesView expenses={data.expenses} latest={latest} />}
           {active === "treasury" && treasury && <TreasuryView data={treasury} onBalance={() => setModal("balance")} onDebt={() => setModal("manualDebt")} />}
-          {active === "reports" && <ReportsView summaries={data.summaries} />}
-          {active === "files" && <><p className="muted">{serviceHealth?.capabilities?.storage === "disabled" ? "Dosya yükleme bu demoda kapalı. R2 etkinleştirilmedi; diğer modüller kullanılabilir." : "Dosya depolama bağlantısı sağlık kontrolünden doğrulanır."}</p><FilesView files={files} organizationId={organizationId} onUpload={() => serviceHealth?.capabilities?.storage === "available" ? uploadRef.current?.click() : notify("Dosya yükleme şu anda kullanılamıyor; depolama bağlantısı hazır değil.")} /></>}
-          {active === "company" && <CompanyView organization={data.organization} profile={data.profile} canManage={canManage} onEdit={() => setModal("company")} />}
+          {active === "reports" && (householdHidden ? <ServiceReport organizationId={organizationId} /> : <ReportsView summaries={data.summaries} />)}
+          {active === "files" && <><p className="muted">{serviceHealth?.capabilities?.storage === "disabled" ? "Nesne depolama bağlantısı henüz yapılandırılmadı; diğer modüller kullanılabilir." : "Dosya depolama bağlantısı sağlık kontrolünden doğrulanır."}</p><FilesView files={files} organizationId={organizationId} onUpload={() => serviceHealth?.capabilities?.storage === "available" ? uploadRef.current?.click() : notify("Dosya yükleme şu anda kullanılamıyor; depolama bağlantısı hazır değil.")} /></>}
+          {active === "company" && <CompanyView organization={data.organization} profile={data.profile} organizationId={organizationId} canManage={canManage} onEdit={() => setModal("company")} onReload={async (msg) => { notify(msg); await load(organizationId, "company"); }} onError={setError} />}
           {active === "users" && canManage && <UsersView onAdd={() => setModal("user")} />}
           {active === "admin" && (canManage || data.user.role === "admin") && !viewAs && <AdminCenter
             canManage={canManage} platformAdmin={data.user.role === "admin"} organizationName={data.organization.name}
@@ -711,15 +624,15 @@ export default function Dashboard() {
           </section>} />}
           <input ref={uploadRef} hidden type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.xlsx,.csv" onChange={(event) => event.target.files?.[0] && void uploadFile(event.target.files[0])} />
         </div>
-      </main>
+      </div>
 
       {modal && <EntryModal type={modal} latestPeriod={latest.period} payment={editingPayment} treasury={treasury} profile={data.profile} organizationId={organizationId} close={() => { setModal(null); setEditingPayment(null); }} complete={async (text) => { const kind = modal; setModal(null); setEditingPayment(null); notify(text); await load(organizationId, kind === "project" ? "projects" : ["balance", "manualDebt", "rates"].includes(kind) ? "treasury" : "payments"); }} setError={setError} />}
-    </div>
+    </CorporateShell>
   );
 }
 
 const EXPORTABLE = new Set(["projects", "tasks", "work-orders", "assets", "maintenance", "field-visits", "procurement", "crm", "hr", "risks", "payments", "expenses"]);
-const PANEL_TITLES: Record<string, [string]> = { projects: ["Projeler"], tasks: ["Görevler"], "work-orders": ["İş emirleri"], assets: ["Varlıklar"], maintenance: ["Bakım planları"], "field-visits": ["Saha ziyaretleri"], procurement: ["Satın alma"], crm: ["Müşteriler"], hr: ["Çalışanlar"], risks: ["Riskler"], payments: ["Ödemeler"], expenses: ["Giderler"] };
+const PANEL_TITLES: Record<string, [string]> = { projects: ["Projeler"], tasks: ["Görevler"], "work-orders": ["İş emirleri"], overview: ["Ana sayfa"], assets: ["Ekipmanlar"], maintenance: ["Bakım planları"], "field-visits": ["Saha ziyaretleri"], procurement: ["Satın alma"], crm: ["Müşteriler"], hr: ["Çalışanlar"], risks: ["Risk ve kalite"], payments: ["Ödemeler"], expenses: ["Gelir ve giderler"], reports: ["Raporlar"], files: ["Belgeler"], company: ["Firma bilgileri"], admin: ["Yönetim merkezi"], automations: ["Otomasyon merkezi"], agents: ["Yapay zekâ ekibi"] };
 const COLUMN_LABELS: Record<string, string> = {
   title: "Başlık", name: "Ad", full_name: "Ad soyad", status: "Durum", priority: "Öncelik", department: "Birim", due_date: "Son tarih", start_date: "Başlangıç", target_date: "Hedef tarih",
   assignee_name: "Sorumlu", owner_name: "Sorumlu", customer_name: "Müşteri", company_name: "Firma", email: "E-posta", phone: "Telefon", address: "Adres", location: "Konum", description: "Açıklama",
@@ -771,13 +684,14 @@ function PageHeader({ active, period, organization, onBack, onNew, onImport, onE
     users: ["Kullanıcı yönetimi", "Veri girecek kişileri oluşturun ve yetkilerini yönetin."],
   };
   const current = titles[active] ?? titles.overview;
-  return <><div className="organization-strip"><div><Building2 size={16} /><span><b>{organization.name}</b>{organization.kind === "business" ? "Firma çalışma alanı" : "Kişisel çalışma alanı"}</span></div><em className={`subscription-badge ${organization.subscription_status}`}>{organization.subscription_status === "trialing" ? "14 günlük deneme" : organization.subscription_status === "active" ? "Aktif" : "Ödeme bekleniyor"}</em></div><div className="panel-heading"><div><span className="breadcrumb">TEKSANOR / {organization.name.toLocaleUpperCase("tr-TR")} / {(period === "Ocak 1970" ? "Dönem belirtilmedi" : period).toLocaleUpperCase("tr-TR")}</span><h1>{current[0]}</h1></div><div className="heading-actions">{(EXPORTABLE.has(active)||["financial","payments"].includes(active)) && <ExportMenu>{EXPORTABLE.has(active) && <button type="button" className="outline-button" onClick={onExport} disabled={!exportCount} title={exportCount ? `${exportCount} kaydı Excel dosyası olarak indir` : "Bu ekranda henüz indirilecek kayıt yok"}><Download size={17} /> Excel'e indir{exportCount ? ` (${exportCount})` : ""}</button>}{["financial", "payments"].includes(active) && <button type="button" className="outline-button" onClick={onImport} title="Excel veya CSV dosyasındaki ödeme kayıtlarını içeri alır"><FileSpreadsheet size={17} /> Excel'den içe al</button>}</ExportMenu>}{canAdd && <button className="panel-primary" onClick={onNew}><Plus size={17} /> {active === "projects" ? "Yeni proje" : active === "payments" ? "Yeni satır" : "Yeni kayıt"}</button>}</div></div></>;
+  return <><div className="panel-heading"><div><h1>{current[0]}{organization.subscription_status !== "active" && <em className={`subscription-badge ${organization.subscription_status}`}>{organization.subscription_status === "trialing" ? "Deneme süresi" : "Ödeme bekleniyor"}</em>}</h1></div><div className="heading-actions">{(EXPORTABLE.has(active)||["financial","payments"].includes(active)) && <ExportMenu>{EXPORTABLE.has(active) && <button type="button" className="outline-button" onClick={onExport} disabled={!exportCount} title={exportCount ? `${exportCount} kaydı Excel dosyası olarak indir` : "Bu ekranda henüz indirilecek kayıt yok"}><Download size={17} /> Excel'e indir{exportCount ? ` (${exportCount})` : ""}</button>}{["financial", "payments"].includes(active) && <button type="button" className="outline-button" onClick={onImport} title="Excel veya CSV dosyasındaki ödeme kayıtlarını içeri alır"><FileSpreadsheet size={17} /> Excel'den içe al</button>}</ExportMenu>}{canAdd && <button className="panel-primary" onClick={onNew}><Plus size={17} /> {active === "projects" ? "Yeni proje" : active === "payments" ? "Yeni satır" : "Yeni kayıt"}</button>}</div></div></>;
 }
 
 function CompanyHome({ data, organizationId, canManage, projects, tasks, workOrders, fieldVisits, procurement, risks, onNavigate }: { data: DashboardData; organizationId: string; canManage: boolean; projects: Project[]; tasks: Task[]; workOrders: WorkOrder[]; fieldVisits: FieldVisit[]; procurement: ProcurementRequest[]; risks: Risk[]; onNavigate: (page: string) => void }) {
   const alerts = todayAlerts({ today: new Date().toISOString().slice(0, 10), tasks, risks, procurement, attentionCount: data.attentionCount, canView: (page) => data.access?.viewModules?.includes(page) ?? true });
   // T7: tek "Bugün" listesi. Onaylar, aksiyonlar, finans takibi ve servis işleri aynı listede; geri kalanı "Daha fazla" altında.
   return <>
+    {canManage && data.organization.kind !== "personal" && !data.profile?.sector && <SectorQuestion organizationId={organizationId} />}
     <TodayCard key={organizationId} organizationId={organizationId} profile={data.profile} canManage={canManage} onNavigate={onNavigate} alerts={alerts} />
     <details className="home-more"><summary>Daha fazla</summary>
     
@@ -824,9 +738,6 @@ const departmentLinks: Record<string, [string, string]> = {
   "Ar-Ge ve inovasyon": ["projects", "Proje portföyünü aç"],
 };
 
-function DepartmentsView({ onNavigate }: { onNavigate: (page: string) => void }) {
-  return <><section className="department-intro"><span>13 TEMEL İŞ BİRİMİ</span><h2>Her departmanın görevi, kaydı ve onay sınırı açık olsun.</h2><a className="panel-primary department-control-link" href="/birimler">Birimler kontrol merkezini aç <ArrowRight size={16} /></a><p>Bu çalışma planı farklı ölçeklerdeki şirketlerin günlük operasyonlarını tek düzende toplar. Küçük ekiplerde bir kişi birden fazla alanı yürütebilir; kayıt, sorumluluk ve onay adımları yine ayrı kalır.</p></section><section className="department-grid">{departmentCatalog.map(({ name, icon: Icon, description, roles, workflow, records, legal, sheet }) => { const link = departmentLinks[name]; return <article key={name}><div className="department-card-head"><Icon size={23} /><span>İŞ BİRİMİ</span></div><h3>{name}</h3><p>{description}</p><ul>{roles.map((role) => <li key={role}><Check size={14} />{role}</li>)}</ul><details><summary>Çalışma sistemini gör <ArrowRight size={15} /></summary><div className="department-playbook"><section><b>İş akışı</b><ol>{workflow.map((step) => <li key={step}>{step}</li>)}</ol></section><section><b>Toplanacak kayıtlar</b><ul>{records.map((record) => <li key={record}><Files size={13} />{record}</li>)}</ul></section><section><b>Tablo ve Excel kullanımı</b><p>{sheet}</p></section><section className="department-legal"><b>Kayıt düzeni</b><p>{legal}</p></section></div></details>{deptSlug(name) && <a className="department-open-button" href={`/birimler?birim=${deptSlug(name)}`}>Birim sayfasını aç <ArrowRight size={15} /></a>}{link && <button type="button" className="department-open-button" onClick={() => onNavigate(link[0])}>{link[1]} <ArrowRight size={15} /></button>}</article>; })}</section><aside className="department-compliance-note"><ShieldCheck size={22} /><span><b>Ortak veri ilkesi</b><p>Yalnızca iş için gerekli bilgi toplanır; erişim görevle sınırlandırılır; kaydın sahibi, amacı ve onay durumu görünür tutulur.</p></span></aside></>;
-}
 
 function ProjectsView({ projects, onAdd }: { projects: Project[]; onAdd: () => void }) {
   const statusLabel = { planning: "Planlama", active: "Devam ediyor", on_hold: "Beklemede", completed: "Tamamlandı" };
@@ -862,7 +773,7 @@ function FinancialOverview({ data, latest, previous, debtChange, payments, canMa
 function CardTitle({ title, subtitle }: { title: string; subtitle: string }) { return <div className="card-title"><div><h3>{title}</h3><p>{subtitle}</p></div><span className="card-menu-icon" aria-hidden="true"><MoreHorizontal size={18} /></span></div>; }
 
 function RecentPayments({ payments, isAdmin, onEdit, onDelete }: { payments: Payment[]; isAdmin: boolean; onEdit?: (payment: Payment) => void; onDelete: (id: string) => void }) {
-  return <section className="table-card"><div className="table-heading"><div><h3>Ödeme kayıtları</h3><p>Her kayıt seçilen aya bağlı tutulur; düzeltmeler yalnızca o ayı etkiler.</p></div><span>{payments.length} kayıt</span></div><div className="responsive-table"><table><thead><tr><th>Dönem</th><th>Kişi / hesap</th><th>Banka</th><th>Toplam borç</th><th>Aylık ödeme</th><th>Asgari ödeme</th><th>Durum</th><th /></tr></thead><tbody>{payments.map((item) => <tr key={item.id}><td><b>{item.period}</b></td><td><div className="table-account"><span>{item.owner_name[0]}</span><div><b>{item.owner_name}</b><small>{item.account_name}</small></div></div></td><td>{item.bank_name}</td><td><b>{paymentFieldMissing(item,"totalDebt") ? "Bilgi eksik" : formatMoney(item.total_debt)}</b></td><td>{paymentFieldMissing(item,"monthlyPayment") ? "Bilgi eksik" : formatMoney(item.monthly_payment)}</td><td>{paymentFieldMissing(item,"minimumPayment") ? "Bilgi eksik" : formatMoney(item.minimum_payment)}</td><td><span className={`status-badge ${item.workflow_status}`}>{statusText[item.workflow_status]}</span></td><td>{isAdmin && <div className="row-actions">{onEdit && <button title="Kaydı düzenle" onClick={() => onEdit(item)}><Pencil size={15} /></button>}<button className="danger" title="Sil" onClick={() => onDelete(item.id)}><Trash2 size={16} /></button></div>}</td></tr>)}</tbody></table></div></section>;
+  return <section className="table-card"><div className="table-heading"><div><h3>Ödeme kayıtları</h3><p>Her kayıt seçilen aya bağlı tutulur; düzeltmeler yalnızca o ayı etkiler.</p></div><span>{payments.length} kayıt</span></div><div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Dönem</th><th>Kişi / hesap</th><th>Banka</th><th>Toplam borç</th><th>Aylık ödeme</th><th>Asgari ödeme</th><th>Durum</th><th /></tr></thead><tbody>{payments.map((item) => <tr key={item.id}><td><b>{item.period}</b></td><td><div className="table-account"><span>{item.owner_name[0]}</span><div><b>{item.owner_name}</b><small>{item.account_name}</small></div></div></td><td>{item.bank_name}</td><td><b>{paymentFieldMissing(item,"totalDebt") ? "Bilgi eksik" : formatMoney(item.total_debt)}</b></td><td>{paymentFieldMissing(item,"monthlyPayment") ? "Bilgi eksik" : formatMoney(item.monthly_payment)}</td><td>{paymentFieldMissing(item,"minimumPayment") ? "Bilgi eksik" : formatMoney(item.minimum_payment)}</td><td><span className={`status-badge ${item.workflow_status}`}>{statusText[item.workflow_status]}</span></td><td>{isAdmin && <div className="row-actions">{onEdit && <button title="Kaydı düzenle" onClick={() => onEdit(item)}><Pencil size={15} /></button>}<button className="danger" title="Sil" onClick={() => onDelete(item.id)}><Trash2 size={16} /></button></div>}</td></tr>)}</tbody></table></div></section>;
 }
 
 function PaymentsView({ payments, periods, selectedPeriod, onPeriodChange, organizationId, isAdmin, onNew, onExport, onSaved, onNavigate, onDelete }: { payments: Payment[]; periods: string[]; selectedPeriod: string; onPeriodChange: (period: string) => void; organizationId: string; isAdmin: boolean; onNew: () => void; onExport: () => void; onSaved: () => Promise<void>; onNavigate: (page: string) => void; onDelete: (id: string) => void }) {
@@ -901,7 +812,7 @@ function FinanceSheetRow({ payment, organizationId, editable, onSaved, onDelete 
 }
 
 function ExpensesView({ expenses, latest }: { expenses: Expense[]; latest: Summary }) {
-  return <div className="content-grid"><section className="table-card wide"><div className="table-heading"><div><h3>Gider kayıtları</h3><p>Basit kategori ve açıklama düzeni</p></div><span>{expenses.length} kayıt</span></div>{expenses.length ? <div className="responsive-table"><table><thead><tr><th>Dönem</th><th>Kişi</th><th>Kategori</th><th>Açıklama</th><th>Tutar</th><th>Durum</th></tr></thead><tbody>{expenses.map((item) => <tr key={item.id}><td>{item.period}</td><td>{item.owner_name}</td><td>{item.category}</td><td>{item.description}</td><td><b>{formatMoney(item.amount)}</b></td><td><span className={`status-badge ${item.workflow_status}`}>{statusText[item.workflow_status as keyof typeof statusText] ?? item.workflow_status}</span></td></tr>)}</tbody></table></div> : <EmptyState icon={WalletCards} title="Henüz gider kaydı yok" text="Yeni kayıt düğmesiyle kira, yakıt, mutfak, fatura veya şirket harcaması ekleyin." />}</section><aside className="expense-side"><span>Son dönem gider toplamı</span><strong>{formatMoney(latest.expense_total)}</strong><p>PDF’deki kira, mutfak, yakıt ve fatura kalemlerinden oluşturulan başlangıç özeti.</p></aside></div>;
+  return <div className="content-grid"><section className="table-card wide"><div className="table-heading"><div><h3>Gider kayıtları</h3><p>Basit kategori ve açıklama düzeni</p></div><span>{expenses.length} kayıt</span></div>{expenses.length ? <div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Dönem</th><th>Kişi</th><th>Kategori</th><th>Açıklama</th><th>Tutar</th><th>Durum</th></tr></thead><tbody>{expenses.map((item) => <tr key={item.id}><td>{item.period}</td><td>{item.owner_name}</td><td>{item.category}</td><td>{item.description}</td><td><b>{formatMoney(item.amount)}</b></td><td><span className={`status-badge ${item.workflow_status}`}>{statusText[item.workflow_status as keyof typeof statusText] ?? item.workflow_status}</span></td></tr>)}</tbody></table></div> : <EmptyState icon={WalletCards} title="Henüz gider kaydı yok" text="Yeni kayıt düğmesiyle kira, yakıt, fatura veya şirket harcaması ekleyin." />}</section><aside className="expense-side"><span>Son dönem gider toplamı</span><strong>{formatMoney(latest.expense_total)}</strong><p>Elle girilen gider kayıtlarının son dönem toplamı.</p></aside></div>;
 }
 
 const currencyLabels: Record<string, string> = {
@@ -950,8 +861,8 @@ function TreasuryView({ data, onBalance, onDebt }: { data: TreasuryData; onBalan
     </section>
     <div className="treasury-actions"><button className="panel-primary" onClick={onBalance}><Plus size={16} /> Eldeki tutarı ekle</button><button className="panel-primary" onClick={onDebt}><Plus size={16} /> Elden borç ekle</button></div>
     <section className="treasury-grid">
-      <article className="table-card"><div className="table-heading"><div><h3>Eldeki nakit, döviz ve altın</h3><p>Kasa, banka veya elde tutulan varlıklar</p></div><span>{data.balances.length} kayıt</span></div>{data.balances.length ? <div className="responsive-table"><table><thead><tr><th>Hesap</th><th>Orijinal tutar</th><th>Kur / fiyat</th><th>TL karşılığı</th></tr></thead><tbody>{data.balances.map((item) => <tr key={item.id}><td><b>{item.account_name}</b><small className="cell-note">{item.note}</small></td><td>{originalAmount(item.amount, item.currency)}</td><td>{item.rate_ready ? item.rate_used.toLocaleString("tr-TR", { maximumFractionDigits: 4 }) : <span className="rate-missing">Fiyat gerekli</span>}</td><td>{item.rate_ready ? <b>{formatMoney(item.tl_equivalent)}</b> : "—"}</td></tr>)}</tbody></table></div> : <EmptyState icon={Banknote} title="Henüz varlık girilmedi" text="Para veya altın birimini seçip tutarı eklediğinizde TL karşılığı burada görünür." />}</article>
-      <article className="table-card"><div className="table-heading"><div><h3>Elden alınan borçlar</h3><p>Nakit, döviz ve ziynet borçları</p></div><span>{data.debts.length} kayıt</span></div><div className="responsive-table"><table><thead><tr><th>Kişi / kurum</th><th>Borç</th><th>TL karşılığı</th><th>Not</th></tr></thead><tbody>{data.debts.map((item) => <tr key={item.id}><td><b>{item.lender_name}</b></td><td>{originalAmount(item.amount, item.currency)}</td><td>{item.rate_ready ? <b>{formatMoney(item.tl_equivalent)}</b> : <span className="rate-missing">Fiyat girilmeli</span>}</td><td><small className="cell-note">{item.note || "—"}</small></td></tr>)}</tbody></table></div></article>
+      <article className="table-card"><div className="table-heading"><div><h3>Eldeki nakit, döviz ve altın</h3><p>Kasa, banka veya elde tutulan varlıklar</p></div><span>{data.balances.length} kayıt</span></div>{data.balances.length ? <div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Hesap</th><th>Orijinal tutar</th><th>Kur / fiyat</th><th>TL karşılığı</th></tr></thead><tbody>{data.balances.map((item) => <tr key={item.id}><td><b>{item.account_name}</b><small className="cell-note">{item.note}</small></td><td>{originalAmount(item.amount, item.currency)}</td><td>{item.rate_ready ? item.rate_used.toLocaleString("tr-TR", { maximumFractionDigits: 4 }) : <span className="rate-missing">Fiyat gerekli</span>}</td><td>{item.rate_ready ? <b>{formatMoney(item.tl_equivalent)}</b> : "—"}</td></tr>)}</tbody></table></div> : <EmptyState icon={Banknote} title="Henüz varlık girilmedi" text="Para veya altın birimini seçip tutarı eklediğinizde TL karşılığı burada görünür." />}</article>
+      <article className="table-card"><div className="table-heading"><div><h3>Elden alınan borçlar</h3><p>Nakit, döviz ve ziynet borçları</p></div><span>{data.debts.length} kayıt</span></div><div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Kişi / kurum</th><th>Borç</th><th>TL karşılığı</th><th>Not</th></tr></thead><tbody>{data.debts.map((item) => <tr key={item.id}><td><b>{item.lender_name}</b></td><td>{originalAmount(item.amount, item.currency)}</td><td>{item.rate_ready ? <b>{formatMoney(item.tl_equivalent)}</b> : <span className="rate-missing">Fiyat girilmeli</span>}</td><td><small className="cell-note">{item.note || "—"}</small></td></tr>)}</tbody></table></div></article>
     </section>
     <p className="treasury-disclaimer"><ShieldCheck size={14} /> Döviz ve altın cinsinden varlıklarla borçların TL karşılığı, ekran açıldığında güncel kaynak verileriyle otomatik yeniden hesaplanır. Kur tarihi: {data.fx.sourceDate}. Altın zamanı: {data.fx.goldSourceDate}. Bu görünüm iç finansal analiz içindir; resmî muhasebe kaydı, alım-satım teklifi veya yatırım tavsiyesi değildir.</p>
   </>;
@@ -960,56 +871,149 @@ function TreasuryView({ data, onBalance, onDebt }: { data: TreasuryData; onBalan
 function ReportsView({ summaries }: { summaries: Summary[] }) {
   if (!summaries.length) return <EmptyState icon={Files} title="Henüz dönem özeti yok" text="İlk finans kaydı eklendiğinde yönetim özeti burada oluşur." />;
   const latest = summaries.at(-1)!;
-  return <><section className="report-hero"><div><span>Yönetim özeti</span><h2>{latest.period}</h2><p>Bu rapor resmî muhasebe bilançosu değildir; karar vermeyi kolaylaştıran iç yönetim görünümüdür.</p></div><button className="outline-button" onClick={() => window.print()}><Download size={17} /> PDF olarak yazdır</button></section><section className="table-card"><div className="table-heading"><div><h3>Dönem karşılaştırması</h3><p>Temel finansal göstergeler</p></div></div><div className="responsive-table"><table><thead><tr><th>Dönem</th><th>Toplam limit</th><th>Toplam borç</th><th>Yapılandırma</th><th>Aylık ödeme</th><th>KMH borcu</th><th>Asgari ödeme</th></tr></thead><tbody>{summaries.map((item) => <tr key={item.id}><td><b>{item.period}</b></td><td>{formatMoney(item.total_limit)}</td><td>{formatMoney(item.total_debt)}</td><td>{formatMoney(item.restructuring)}</td><td>{formatMoney(item.monthly_payment)}</td><td>{formatMoney(item.overdraft_debt)}</td><td>{formatMoney(item.minimum_payment)}</td></tr>)}</tbody></table></div></section></>;
+  return <><section className="report-hero"><div><span>Yönetim özeti</span><h2>{latest.period}</h2><p>Bu rapor resmî muhasebe bilançosu değildir; karar vermeyi kolaylaştıran iç yönetim görünümüdür.</p></div><button className="outline-button" onClick={() => window.print()}><Download size={17} /> PDF olarak yazdır</button></section><section className="table-card"><div className="table-heading"><div><h3>Dönem karşılaştırması</h3><p>Temel finansal göstergeler</p></div></div><div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Dönem</th><th>Toplam limit</th><th>Toplam borç</th><th>Yapılandırma</th><th>Aylık ödeme</th><th>KMH borcu</th><th>Asgari ödeme</th></tr></thead><tbody>{summaries.map((item) => <tr key={item.id}><td><b>{item.period}</b></td><td>{formatMoney(item.total_limit)}</td><td>{formatMoney(item.total_debt)}</td><td>{formatMoney(item.restructuring)}</td><td>{formatMoney(item.monthly_payment)}</td><td>{formatMoney(item.overdraft_debt)}</td><td>{formatMoney(item.minimum_payment)}</td></tr>)}</tbody></table></div></section></>;
 }
 
 function FilesView({ files, organizationId, onUpload }: { files: FileItem[]; organizationId: string; onUpload: () => void }) {
   return <section className="files-panel"><div className="upload-zone" onClick={onUpload}><div><Upload size={25} /></div><h3>Dosya veya görsel yükleyin</h3><p>PDF, Excel, CSV, PNG, JPG veya WebP</p><small>Dosya türü ve gerçek içeriği yükleme öncesinde kontrol edilir.</small><button className="panel-primary">Dosya seç</button></div><div className="file-list"><h3>Son belgeler</h3>{files.length ? files.map((file) => <div className="file-list-row" key={file.id}><div className="file-icon"><FileSpreadsheet size={19} /></div><span><b>{file.file_name}</b><small>{file.full_name}</small></span><div className="file-actions"><a href={`/api/uploads/${file.id}?organizationId=${encodeURIComponent(organizationId)}`} target="_blank" rel="noreferrer">{file.content_type === "application/pdf" ? "PDF indir" : "Önizle"}</a><a href={`/api/uploads/${file.id}?organizationId=${encodeURIComponent(organizationId)}&download=1`}><Download size={15} /> İndir</a></div></div>) : <EmptyState icon={Files} title="Henüz belge yüklenmedi" text="Dekont, tablo, şirket görseli ve destekleyici belgeleri burada saklayabilirsiniz." />}</div></section>;
 }
 
-function CompanyView({ organization, profile, canManage, onEdit }: { organization: Organization; profile: CompanyProfile; canManage: boolean; onEdit: () => void }) {
+function CompanyView({ organization, profile, organizationId, canManage, onEdit, onReload, onError }: { organization: Organization; profile: CompanyProfile; organizationId: string; canManage: boolean; onEdit: () => void; onReload: (msg: string) => Promise<void>; onError: (msg: string) => void }) {
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+
+  async function handleLogoUpload(file: File) {
+    setLogoBusy(true);
+    onError("");
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/organization/logo", {
+        method: "POST",
+        headers: { "X-Organization-Id": organizationId },
+        body: form,
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "Logo yüklenemedi.");
+      await onReload("Kurumsal logo güncellendi.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Logo yüklenemedi.");
+    } finally {
+      setLogoBusy(false);
+      if (logoInputRef.current) logoInputRef.current.value = "";
+    }
+  }
+
+  async function handleLogoDelete() {
+    setLogoBusy(true);
+    onError("");
+    try {
+      const res = await fetch("/api/organization/logo", {
+        method: "DELETE",
+        headers: { "X-Organization-Id": organizationId },
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error || "Logo kaldırılamadı.");
+      await onReload("Kurumsal logo kaldırıldı.");
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Logo kaldırılamadı.");
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
   const items = [
     ["Ticari unvan", profile?.legal_name], ["Faaliyet alanı", profile?.sector], ["Vergi dairesi", profile?.tax_office],
     ["Vergi numarası", profile?.tax_number], ["MERSİS numarası", profile?.mersis_number], ["Ticaret sicil no", profile?.trade_registry_number],
+    ["Yetkili imza", [profile?.signatory_name, profile?.signatory_title].filter(Boolean).join(" · ") || undefined],
+    ["Banka / IBAN", [profile?.bank_name, profile?.iban].filter(Boolean).join(" · ") || undefined],
+    ["Kurumsal renk", profile?.brand_color || undefined],
     ["Telefon", profile?.phone], ["E-posta", profile?.email], ["İnternet sitesi", profile?.website], ["Adres", profile?.address],
   ];
-  return <section className="company-panel"><div className="company-profile-head"><div className="company-avatar"><Building2 size={30} /></div><div><span>{organization.kind === "business" ? "FİRMA PROFİLİ" : "BİREYSEL PROFİL"}</span><h2>{profile?.legal_name || organization.name}</h2><p>{profile?.about || "Profil bilgileri henüz tamamlanmadı."}</p></div>{canManage && <button className="panel-primary" onClick={onEdit}><Settings size={16} /> Bilgileri düzenle</button>}</div><div className="company-info-grid">{items.map(([label, value]) => <div key={label}><span>{label}</span><b>{value || "Henüz girilmedi"}</b></div>)}</div><div className="company-privacy"><ShieldCheck size={19} /><span><b>Şirkete özel kayıt</b>Bu bilgiler yalnızca bu çalışma alanına erişimi olan kişiler ve Teksanor platform yetkilileri tarafından görülebilir.</span></div></section>;
+  return <section className="company-panel">
+    <div className="company-profile-head">
+      <div className="company-avatar">
+        {profile?.logo_data_url
+          ? <img src={profile.logo_data_url} alt={profile.legal_name || organization.name} style={{ maxWidth: 56, maxHeight: 56, objectFit: "contain", borderRadius: 6 }} />
+          : <Building2 size={30} />}
+      </div>
+      <div>
+        <span>{organization.kind === "business" ? "FİRMA PROFİLİ" : "BİREYSEL PROFİL"}</span>
+        <h2>{profile?.legal_name || organization.name}</h2>
+        <p>{profile?.about || "Profil bilgileri henüz tamamlanmadı."}</p>
+      </div>
+      {canManage && <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <input ref={logoInputRef} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => e.target.files?.[0] && void handleLogoUpload(e.target.files[0])} />
+        <button type="button" className="outline-button" disabled={logoBusy} onClick={() => logoInputRef.current?.click()}><Upload size={15} /> {profile?.logo_data_url ? "Logoyu değiştir" : "Logo yükle"}</button>
+        {profile?.logo_data_url && <button type="button" className="outline-button" disabled={logoBusy} onClick={() => void handleLogoDelete()}><Trash2 size={15} /> Logoyu kaldır</button>}
+        <button type="button" className="panel-primary" onClick={onEdit}><Settings size={16} /> Bilgileri düzenle</button>
+      </div>}
+    </div>
+    {canManage && <IbanApproval organizationId={organizationId} onDone={onReload} onError={onError} />}
+    <div className="company-info-grid">{items.map(([label, value]) => <div key={label}><span>{label}</span><b>{value || "Henüz girilmedi"}</b></div>)}</div>
+    <div className="company-privacy"><ShieldCheck size={19} /><span><b>Şirkete özel kayıt</b>Bu bilgiler yalnızca bu çalışma alanına erişimi olan kişiler ve Teksanor platform yetkilileri tarafından görülebilir. Yüklenen logo (PNG/JPEG/WebP, maks. 512 KB) resmi hak ediş çıktılarına otomatik eklenir.</span></div>
+  </section>;
+}
+
+type IbanState = { pending: { id: string; previousIban: string; newIban: string | null; newBankName: string | null; note: string; requestedBy: string | null; mine: boolean; canDecide: boolean } | null; otherManagers: number };
+
+/** Bekleyen IBAN değişikliği: isteyen görür ve geri çeker, başka bir firma yöneticisi karar verir. */
+function IbanApproval({ organizationId, onDone, onError }: { organizationId: string; onDone: (msg: string) => Promise<void>; onError: (msg: string) => void }) {
+  const [state, setState] = useState<IbanState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const response = await fetch("/api/organization/iban", { cache: "no-store", headers: { "X-Organization-Id": organizationId } }).catch(() => null);
+    setState(response?.ok ? await response.json() as IbanState : null);
+  }, [organizationId]);
+  useEffect(() => { void load(); }, [load]);
+  async function decide(action: string, done: string) {
+    setBusy(true); onError("");
+    const response = await fetch("/api/organization/iban", { method: "POST", headers: { "Content-Type": "application/json", "X-Organization-Id": organizationId }, body: JSON.stringify({ id: state?.pending?.id, action }) }).catch(() => null);
+    const result = await response?.json().catch(() => ({})) as { error?: string } | undefined;
+    if (response?.ok) await onDone(done); else onError(result?.error ?? "Bağlantı kurulamadı. Yeniden deneyin.");
+    await load(); setBusy(false);
+  }
+  const pending = state?.pending;
+  if (!pending) return null;
+  return <div className="iban-approval" role="status">
+    <b>IBAN değişikliği onay bekliyor</b>
+    <p>{pending.previousIban} → {pending.newIban ? pending.newIban.replace(/(.{4})/g, "$1 ").trim() : "IBAN silinecek"}{pending.newBankName ? ` · ${pending.newBankName}` : ""}</p>
+    <p>İsteyen: {pending.requestedBy ?? "Bilinmiyor"} · Teyit notu: {pending.note}</p>
+    {pending.canDecide && <div><button type="button" className="panel-primary" disabled={busy} onClick={() => void decide("approve", "IBAN değişikliği onaylandı.")}>Teyit ettim, onayla</button> <button type="button" className="outline-button" disabled={busy} onClick={() => void decide("reject", "IBAN değişikliği reddedildi.")}>Reddet</button></div>}
+    {pending.mine && <><p>{state.otherManagers ? "Başka bir firma yöneticisi onaylayana kadar eski IBAN geçerlidir." : "Onay için firmada ikinci bir yönetici gerekir. Kullanıcılar ekranından yönetici ekleyin; o zamana kadar eski IBAN geçerlidir."}</p><button type="button" className="outline-button" disabled={busy} onClick={() => void decide("cancel", "IBAN değişikliği geri çekildi.")}>İsteği geri çek</button></>}
+  </div>;
 }
 
 function UsersView({ onAdd }: { onAdd: () => void }) { return <section className="users-panel"><div className="users-illustration"><Users size={34} /></div><h2>Göreve göre kontrollü erişim</h2><p>Firma sahibi, üst yönetim, birim yöneticisi, finans, insan kaynakları, bilgi işlem ve çalışan profilleri yalnızca görevleri için gerekli şirket alanlarını görür.</p><div className="role-grid"><div><ShieldCheck /><b>Firma yönetimi</b><span>Firma verilerini ve ekip yetkilerini yönetir; başka şirketlerin kayıtlarına erişemez.</span></div><div><Database /><b>Departman çalışanı</b><span>Kendi görevi ve iş birimi için tanımlanan ekranlarda çalışır. Kritik finans ve kullanıcı yönetimi kapalıdır.</span></div></div><button className="panel-primary" onClick={onAdd}><UserPlus size={17} /> Kullanıcı oluştur</button></section>; }
 
 function EmptyState({ icon: Icon, title, text }: { icon: typeof Files; title: string; text: string }) { return <div className="empty-state"><Icon size={26} /><b>{title}</b><p>{text}</p></div>; }
 
-type ModalType = "payment" | "expense" | "user" | "balance" | "manualDebt" | "rates" | "password" | "company" | "project";
+type ModalType = "payment" | "expense" | "user" | "balance" | "manualDebt" | "rates" | "company" | "project";
 
 function EntryModal({ type, latestPeriod, payment, treasury, profile, organizationId, close, complete, setError }: { type: ModalType; latestPeriod: string; payment: Payment | null; treasury: TreasuryData | null; profile: CompanyProfile; organizationId: string; close: () => void; complete: (text: string) => Promise<void>; setError: (text: string) => void }) {
   const [saving, setSaving] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError("");
     const form = new FormData(event.currentTarget); const payload = Object.fromEntries(form.entries());
-    if (type === "password" && payload.newPassword !== payload.confirmPassword) {
-      setSaving(false); setError("Yeni parolalar birbiriyle aynı olmalıdır."); return;
-    }
-    const endpoint = type === "project" ? "/api/projects" : type === "payment" ? payment ? `/api/payments/${payment.id}` : "/api/payments" : type === "expense" ? "/api/expenses" : type === "user" ? "/api/users" : type === "password" ? "/api/auth/password" : type === "company" ? "/api/organization" : "/api/treasury";
+    const endpoint = type === "project" ? "/api/projects" : type === "payment" ? payment ? `/api/payments/${payment.id}` : "/api/payments" : type === "expense" ? "/api/expenses" : type === "user" ? "/api/users" : type === "company" ? "/api/organization" : "/api/treasury";
     if (type === "balance") payload.action = "balance";
     if (type === "manualDebt") payload.action = "debt";
     if (type === "rates") payload.action = "rates";
     const response = await fetch(endpoint, { method: type === "payment" && payment ? "PATCH" : "POST", headers: { "Content-Type": "application/json", "X-Organization-Id": organizationId }, body: JSON.stringify(payload) });
-    const result = await response.json() as { error?: string };
+    const result = await response.json() as { error?: string; ibanPending?: boolean };
     setSaving(false);
     if (!response.ok) { setError(result.error ?? "Kayıt eklenemedi."); close(); return; }
-    await complete(type === "payment" && payment ? "Finans kaydı ve ilgili ayın özeti güncellendi." : type === "project" ? "Proje çalışma alanına eklendi." : type === "user" ? "Kullanıcı oluşturuldu." : type === "rates" ? "Altın referans fiyatları güncellendi." : type === "password" ? "Parolanız güvenle değiştirildi." : type === "company" ? "Firma bilgileri güncellendi." : "Kayıt doğrudan sisteme eklendi.");
+    await complete(type === "payment" && payment ? "Finans kaydı ve ilgili ayın özeti güncellendi." : type === "project" ? "Proje çalışma alanına eklendi." : type === "user" ? "Kullanıcı oluşturuldu." : type === "rates" ? "Altın referans fiyatları güncellendi." : type === "company" ? result.ibanPending ? "Bilgiler kaydedildi. IBAN değişikliği ikinci yönetici onayını bekliyor." : "Firma bilgileri güncellendi." : "Kayıt doğrudan sisteme eklendi.");
   }
   const headings: Record<ModalType, [string, string]> = {
     payment: ["FİNANS KAYDI", payment ? "Ödeme veya borç kaydını düzenle" : "Yeni ödeme veya borç"], expense: ["GİDER KAYDI", "Yeni gider"],
     user: ["KULLANICI", "Yeni kullanıcı oluştur"], balance: ["ELDEKİ VARLIK", "Nakit veya döviz ekle"],
     manualDebt: ["ELDEN BORÇ", "Elden alınan borç ekle"], rates: ["REFERANS FİYAT", "Altın TL karşılıklarını güncelle"],
-    password: ["HESAP GÜVENLİĞİ", "Parolanızı değiştirin"],
     company: ["KURUMSAL PROFİL", "Firma bilgilerini düzenleyin"],
     project: ["PROJE PORTFÖYÜ", "Yeni proje oluşturun"],
   };
   useModalKeys(close);
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && close()}><form className="entry-modal" role="dialog" aria-modal="true" onSubmit={submit}><div className="modal-head"><div><span>{headings[type][0]}</span><h2>{headings[type][1]}</h2></div><button type="button" onClick={close} aria-label="Pencereyi kapat"><X size={19} /></button></div>{type === "payment" && <PaymentFields period={latestPeriod} payment={payment} />}{type === "expense" && <ExpenseFields period={latestPeriod} />}{type === "user" && <UserFields />}{type === "balance" && <BalanceFields />}{type === "manualDebt" && <ManualDebtFields />}{type === "rates" && <RateFields references={treasury?.references ?? {}} />}{type === "password" && <PasswordFields />}{type === "company" && <CompanyFields profile={profile} />}{type === "project" && <ProjectFields />}<div className="modal-actions"><button className="outline-button" type="button" onClick={close}>Vazgeç</button><button className="panel-primary" disabled={saving}>{saving ? "Kaydediliyor..." : type === "password" ? "Parolayı değiştir" : "Kaydı tamamla"}</button></div></form></div>;
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && close()}><form className="entry-modal" role="dialog" aria-modal="true" onSubmit={submit}><div className="modal-head"><div><span>{headings[type][0]}</span><h2>{headings[type][1]}</h2></div><button type="button" onClick={close} aria-label="Pencereyi kapat"><X size={19} /></button></div>{type === "payment" && <PaymentFields period={latestPeriod} payment={payment} />}{type === "expense" && <ExpenseFields period={latestPeriod} />}{type === "user" && <UserFields />}{type === "balance" && <BalanceFields />}{type === "manualDebt" && <ManualDebtFields />}{type === "rates" && <RateFields references={treasury?.references ?? {}} />}{type === "company" && <CompanyFields profile={profile} />}{type === "project" && <ProjectFields />}<div className="modal-actions"><button className="outline-button" type="button" onClick={close}>Vazgeç</button><button className="panel-primary" disabled={saving}>{saving ? "Kaydediliyor..." : "Kaydı tamamla"}</button></div></form></div>;
 }
 
 function ProjectFields() { return <div className="form-grid"><label className="full"><span>Proje adı</span><input name="name" placeholder="Örn. Üretim hattı veri izleme sistemi" required /></label><label><span>Proje kodu</span><input name="code" placeholder="Örn. PRJ-2026-01" /></label><label><span>İş birimi</span><select name="department" required>{departmentCatalog.map((department) => <option key={department.name}>{department.name}</option>)}</select></label><label><span>Proje sorumlusu</span><input name="ownerName" placeholder="Ad soyad veya ekip" /></label><label><span>Durum</span><select name="status"><option value="planning">Planlama</option><option value="active">Devam ediyor</option><option value="on_hold">Beklemede</option><option value="completed">Tamamlandı</option></select></label><label><span>Öncelik</span><select name="priority"><option value="normal">Normal</option><option value="high">Yüksek</option><option value="critical">Kritik</option><option value="low">Düşük</option></select></label><label><span>Başlangıç tarihi</span><input name="startDate" type="date" /></label><label><span>Hedef tarih</span><input name="targetDate" type="date" /></label><label><span>Planlanan bütçe</span><div className="money-input"><input name="budget" type="number" min="0" step="0.01" /><em>₺</em></div></label><label><span>İlerleme (%)</span><input name="progress" type="number" min="0" max="100" defaultValue="0" /></label><label className="full"><span>Kapsam ve beklenen sonuç</span><textarea name="description" rows={4} placeholder="Projenin amacı, teslim edilecek işler ve başarı ölçütleri..." /></label></div>; }
@@ -1017,13 +1021,11 @@ function ProjectFields() { return <div className="form-grid"><label className="f
 function PaymentFields({ period, payment }: { period: string; payment: Payment | null }) { return <div className="form-grid"><label><span>Dönem / ay</span><input name="period" defaultValue={payment?.period ?? period} placeholder="Örn. Ağustos 2026" required /></label><label><span>Kişi / sorumlu</span><input name="ownerName" defaultValue={payment?.owner_name ?? ""} placeholder="Örn. Finans sorumlusu" required /></label><label><span>Banka</span><input name="bankName" defaultValue={payment?.bank_name ?? ""} placeholder="Örn. Garanti" required /></label><label><span>Hesap veya kart adı</span><input name="accountName" defaultValue={payment?.account_name ?? ""} placeholder="Örn. Kredi kartı" required /></label><MoneyInput name="totalLimit" label="Toplam limit" value={payment?.total_limit} /><MoneyInput name="totalDebt" label="Toplam borç" value={payment?.total_debt} /><MoneyInput name="paidAmount" label="Ödenen tutar" value={payment?.paid_amount} /><label><span>Ödeme durumu</span><select name="paymentStatus" defaultValue={payment?.payment_status ?? "planned"}><option value="planned">Planlandı</option><option value="partial">Kısmi ödendi</option><option value="paid">Ödendi</option><option value="overdue">Gecikti</option></select></label><label><span>Ödendiği tarih</span><input type="date" name="paidAt" defaultValue={payment?.paid_at ?? ""} /></label><MoneyInput name="restructuring" label="Yapılandırma" value={payment?.restructuring} /><MoneyInput name="monthlyPayment" label="Aylık ödeme" value={payment?.monthly_payment} /><MoneyInput name="nextInstallment" label="Gelecek dönem taksit" value={payment?.next_installment} /><MoneyInput name="overdraftDebt" label="KMH borcu" value={payment?.overdraft_debt} /><MoneyInput name="overdraftLimit" label="KMH limiti" value={payment?.overdraft_limit} /><MoneyInput name="minimumPayment" label="Asgari ödeme" value={payment?.minimum_payment} /><label><span>Son ödeme tarihi</span><input type="date" name="dueDate" defaultValue={payment?.due_date ?? ""} /></label><label className="full"><span>Önemli not</span><textarea name="importantNote" rows={3} defaultValue={payment?.important_note ?? ""} placeholder="Gecikme, ödeme planı veya takip notu..." /></label><div className="full form-help">Ödenen tutar toplam borçtan düşülür; kalan borç, dönem özeti ve Excel çıktısı otomatik güncellenir.</div></div>; }
 function MoneyInput({ name, label, value }: { name: string; label: string; value?: number }) { return <label><span>{label}</span><div className="money-input"><input name={name} type="number" min="0" step="0.01" defaultValue={value ?? ""} placeholder="0" /><em>₺</em></div></label>; }
 function ExpenseFields({ period }: { period: string }) { return <div className="form-grid"><label><span>Dönem</span><input name="period" defaultValue={period} required /></label><label><span>Kişi / sorumlu</span><input name="ownerName" required /></label><label><span>Kategori</span><select name="category" required><option>Kira</option><option>Fatura</option><option>Mutfak</option><option>Yakıt</option><option>Şirket harcaması</option><option>Diğer</option></select></label><label><span>Tutar</span><div className="money-input"><input name="amount" type="number" min="0" step="0.01" required /><em>₺</em></div></label><label className="full"><span>Açıklama</span><input name="description" placeholder="Giderin kısa açıklaması" required /></label><label><span>Ödeme tarihi</span><input name="dueDate" type="date" /></label></div>; }
-function UserFields() { return <div className="form-grid"><Field label="Kullanıcı adı" required><input name="username" pattern="[a-zA-Z0-9._-]{3,32}" placeholder="Örn. bilgi.islem" required /></Field><Field label="Görünen ad" required><input name="fullName" placeholder="Örn. Bilgi İşlem Uzmanı" required /></Field><Field label="Geçici parola (en az 10 karakter)" required><input name="password" type="password" minLength={10} maxLength={128} required /></Field><label><span>Erişim profili</span><select name="accessProfile" defaultValue="employee"><option value="employee">Çalışan</option><option value="manager">Birim yöneticisi</option><option value="finance">Finans ekibi</option><option value="hr">İnsan kaynakları</option><option value="it">Bilgi işlem</option><option value="ceo">Üst yönetim / CEO</option><option value="company_admin">Firma yöneticisi</option></select></label><label><span>Departman</span><select name="department"><option value="">Departman belirtilmedi</option>{departmentCatalog.map((department) => <option key={department.name}>{department.name}</option>)}</select></label><label><span>Görev unvanı</span><input name="jobRole" placeholder="Örn. Bilgi İşlem Uzmanı" /></label><input type="hidden" name="role" value="user" /><div className="full form-help">Bilgi işlem profili şirketin operasyon, proje, sistem, belge ve otomasyon alanlarını görür; finans, ücret ve platform yöneticiliği yetkisi almaz. Geçici parolayı güvenli kanaldan paylaşın ve ilk kullanımda değiştirin.</div></div>; }
-function PasswordFields() { return <div className="form-grid"><label className="full"><span>Mevcut parola</span><input name="currentPassword" type="password" autoComplete="current-password" required /></label><label><span>Yeni parola</span><input name="newPassword" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label><label><span>Yeni parola tekrar</span><input name="confirmPassword" type="password" minLength={10} maxLength={128} autoComplete="new-password" required /></label><div className="full form-help">Yeni parolanız en az 10 karakter olmalı. Değişiklikten sonra diğer cihazlardaki oturumlar kapatılır.</div></div>; }
 function CurrencyOptions() { return <>{fiatCodes.map((code) => <option key={code} value={code}>{currencyLabels[code]} ({code})</option>)}<optgroup label="Altın ve ziynet">{goldCodes.map((code) => <option key={code} value={code}>{currencyLabels[code]}</option>)}</optgroup></>; }
 function BalanceFields() { return <div className="form-grid"><label><span>Hesap / kasa adı</span><input name="accountName" placeholder="Örn. Merkez kasa" required /></label><label><span>Para veya altın birimi</span><select name="currency"><CurrencyOptions /></select></label><label><span>Tutar / adet</span><input name="amount" type="number" min="0.01" step="0.01" required /></label><label><span>İsteğe bağlı özel TL kuru / fiyatı</span><input name="manualRate" type="number" min="0" step="0.0001" placeholder="Boşsa TCMB veya altın referansı" /></label><label className="full"><span>Not</span><input name="note" placeholder="İsteğe bağlı açıklama" /></label><div className="full form-help">Dövizlerde TCMB satış kuru otomatik kullanılır. Altın için firma yetkilisinin kaydettiği fiyat veya bu alandaki özel fiyat kullanılır.</div></div>; }
 function ManualDebtFields() { return <div className="form-grid"><label><span>Borç alınan kişi / kurum</span><input name="lenderName" required /></label><label><span>Borç türü</span><select name="debtType"><option value="cash">Nakit / döviz</option><option value="gold">Altın / ziynet</option><option value="other">Diğer</option></select></label><label><span>Para veya altın birimi</span><select name="currency"><CurrencyOptions /></select></label><label><span>Miktar / adet</span><input name="amount" type="number" min="0.01" step="0.01" required /></label><label><span>Bu kayda özel TL birim fiyatı</span><input name="manualRate" type="number" min="0" step="0.0001" placeholder="Boşsa otomatik kur/referans" /></label><label><span>Vade</span><input name="dueDate" type="date" /></label><label className="full"><span>Not</span><textarea name="note" rows={3} placeholder="Borç açıklaması veya ödeme planı" /></label></div>; }
 function RateFields({ references }: { references: Record<string, number> }) { return <div className="form-grid">{[["gramGold", "GRAM_GOLD"], ["quarterGold", "QUARTER_GOLD"], ["halfGold", "HALF_GOLD"], ["fullGold", "FULL_GOLD"], ["republicGold", "REPUBLIC_GOLD"], ["ataGold", "ATA_GOLD"], ["bracelet22kGram", "BRACELET_22K_GRAM"]].map(([name, code]) => <label key={code}><span>{currencyLabels[code]} TL birim fiyatı</span><input name={name} type="number" min="0" step="0.01" defaultValue={references[code] || ""} placeholder="Güncel satış fiyatı" /></label>)}<div className="full form-help">Altın için tek ve resmî bir muhasebe kuru bulunmadığından, kullandığınız kuyumcu veya banka satış fiyatını referans olarak girin.</div></div>; }
-function CompanyFields({ profile }: { profile: CompanyProfile }) { return <div className="form-grid"><label className="full"><span>Ticari unvan</span><input name="legalName" defaultValue={profile?.legal_name ?? ""} /></label><label><span>Faaliyet alanı</span><input name="sector" defaultValue={profile?.sector ?? ""} placeholder="Örn. Mühendislik ve teknoloji" /></label><label><span>Vergi dairesi</span><input name="taxOffice" defaultValue={profile?.tax_office ?? ""} /></label><label><span>Vergi numarası</span><input name="taxNumber" defaultValue={profile?.tax_number ?? ""} inputMode="numeric" /></label><label><span>MERSİS numarası</span><input name="mersisNumber" defaultValue={profile?.mersis_number ?? ""} inputMode="numeric" /></label><label><span>Ticaret sicil numarası</span><input name="tradeRegistryNumber" defaultValue={profile?.trade_registry_number ?? ""} /></label><label><span>Telefon</span><input name="phone" defaultValue={profile?.phone ?? ""} type="tel" /></label><label><span>E-posta</span><input name="email" defaultValue={profile?.email ?? ""} type="email" /></label><label className="full"><span>İnternet sitesi</span><input name="website" defaultValue={profile?.website ?? ""} placeholder="https://..." /></label><label className="full"><span>Adres</span><textarea name="address" defaultValue={profile?.address ?? ""} rows={3} /></label><label className="full"><span>Kısa şirket tanıtımı</span><textarea name="about" defaultValue={profile?.about ?? ""} rows={4} placeholder="Şirketinizi sade ve gerçek bilgilerle tanıtın." /></label><div className="full form-help">Resmî kayıt yoksa vergi, MERSİS ve sicil alanlarını boş bırakabilirsiniz. Doğrulanmamış bilgi eklemeyin.</div></div>; }
+function CompanyFields({ profile }: { profile: CompanyProfile }) { return <div className="form-grid"><label className="full"><span>Ticari unvan</span><input name="legalName" defaultValue={profile?.legal_name ?? ""} /></label><label><span>Faaliyet alanı</span><input name="sector" defaultValue={profile?.sector ?? ""} placeholder="Örn. Mühendislik ve taahhüt" /></label><label><span>Vergi dairesi</span><input name="taxOffice" defaultValue={profile?.tax_office ?? ""} /></label><label><span>Vergi numarası</span><input name="taxNumber" defaultValue={profile?.tax_number ?? ""} inputMode="numeric" /></label><label><span>MERSİS numarası</span><input name="mersisNumber" defaultValue={profile?.mersis_number ?? ""} inputMode="numeric" /></label><label><span>Ticaret sicil numarası</span><input name="tradeRegistryNumber" defaultValue={profile?.trade_registry_number ?? ""} /></label><label><span>Yetkili adı soyadı</span><input name="signatoryName" defaultValue={profile?.signatory_name ?? ""} placeholder="Örn. Ahmet Yılmaz" /></label><label><span>Yetkili unvanı</span><input name="signatoryTitle" defaultValue={profile?.signatory_title ?? ""} placeholder="Örn. Genel Müdür" /></label><label><span>Banka adı</span><input name="bankName" defaultValue={profile?.bank_name ?? ""} placeholder="Örn. T.C. Ziraat Bankası" /></label><label><span>IBAN</span><input name="iban" defaultValue={profile?.iban ?? ""} placeholder="TR330006100519786457841326" /></label><label className="full"><span>IBAN değişiklik doğrulama notu</span><input name="ibanConfirmationNote" placeholder="IBAN değişiyorsa zorunlu (en az 10 karakter, örn. Yetkili telefon teyidi)" /></label><label><span>Kurumsal renk (Hex)</span><input name="brandColor" defaultValue={profile?.brand_color ?? ""} placeholder="#0A172A" pattern="#[0-9A-Fa-f]{6}" /></label><label><span>Telefon</span><input name="phone" defaultValue={profile?.phone ?? ""} type="tel" /></label><label><span>E-posta</span><input name="email" defaultValue={profile?.email ?? ""} type="email" /></label><label className="full"><span>İnternet sitesi</span><input name="website" defaultValue={profile?.website ?? ""} placeholder="https://..." /></label><label className="full"><span>Adres</span><textarea name="address" defaultValue={profile?.address ?? ""} rows={3} /></label><label className="full"><span>Kısa şirket tanıtımı</span><textarea name="about" defaultValue={profile?.about ?? ""} rows={4} placeholder="Şirketinizi sade ve gerçek bilgilerle tanıtın." /></label><div className="full form-help">Resmî kayıt yoksa vergi, MERSİS, sicil ve IBAN alanlarını boş bırakabilirsiniz. IBAN değişiminde doğrulama notu zorunludur.</div></div>; }
 
 
 // Yönetim merkezi: kullanıcı erişimleri, veri yönetimi ve (platform yöneticisi için) firma araçları ayrı sekmelerde.

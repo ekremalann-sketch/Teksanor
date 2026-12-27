@@ -6,6 +6,7 @@ import "./home.css";
 import "./home-design.css";
 import "./pwa-update.css";
 import "./workspace-polish.css";
+import "./corporate-shell.css";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import IdleSessionGuard from "@/components/IdleSessionGuard";
 import { PUBLIC_PAGES, SITE_URL, pageMeta, structuredData } from "@/lib/seo";
