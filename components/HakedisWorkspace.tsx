@@ -543,9 +543,9 @@ export default function HakedisWorkspace() {
               <button type="button" className="hk-btn" onClick={() => setShowNewContract(false)}>Vazgeç</button>
             </div>
             <form className="hk-form-grid" onSubmit={handleCreateContract}>
-              <label className="hk-field"><span>Sözleşme No *</span><input name="contractNo" required placeholder="Örn. SZL-2026-001" /></label>
-              <label className="hk-field"><span>İşin Adı *</span><input name="title" required placeholder="Örn. Mekanik Tesisat Taahhüt İşi" /></label>
-              <label className="hk-field"><span>İşveren / İdare *</span><input name="employerName" required placeholder="Örn. Anadolu Sanayi A.Ş." /></label>
+              <label className="hk-field"><span>Sözleşme No</span><input name="contractNo" required placeholder="Örn. SZL-2026-001" /></label>
+              <label className="hk-field"><span>İşin Adı</span><input name="title" required placeholder="Örn. Mekanik Tesisat Taahhüt İşi" /></label>
+              <label className="hk-field"><span>İşveren / İdare</span><input name="employerName" required placeholder="Örn. Anadolu Sanayi A.Ş." /></label>
               <label className="hk-field"><span>İşveren VKN</span><input name="employerTaxNo" placeholder="10 haneli vergi no" /></label>
               <label className="hk-field"><span>Yüklenici unvanı</span><input name="contractorName" defaultValue={data?.branding.legal_name || data?.organization.name || ""} /></label>
               <label className="hk-field"><span>Sözleşme Tarihi</span><input name="contractDate" type="date" /></label>
@@ -586,8 +586,8 @@ export default function HakedisWorkspace() {
               <button type="button" className="hk-btn" onClick={() => setShowNewReport(false)}>Vazgeç</button>
             </div>
             <form className="hk-form-grid" onSubmit={handleCreateReport}>
-              <label className="hk-field"><span>Dönem Başlangıcı *</span><input name="periodStart" type="date" required /></label>
-              <label className="hk-field"><span>Dönem Bitişi *</span><input name="periodEnd" type="date" required /></label>
+              <label className="hk-field"><span>Dönem Başlangıcı</span><input name="periodStart" type="date" required /></label>
+              <label className="hk-field"><span>Dönem Bitişi</span><input name="periodEnd" type="date" required /></label>
               <label className="hk-field"><span>Açıklama / Not</span><input name="notes" placeholder="Örn. 1. dönem saha metrajı" /></label>
               <div className="hk-field full">
                 <button type="submit" className="hk-btn hk-btn-primary" disabled={saving}>
@@ -691,8 +691,8 @@ export default function HakedisWorkspace() {
                     <h2>Birim Fiyat Cetveli (Keşif Pozları) — {selectedContract.contract_no}</h2>
                   </div>
                   {data?.canEdit && <form className="hk-form-grid" onSubmit={handleAddBoqItem}>
-                    <label className="hk-field"><span>Poz No *</span><input name="pozNo" required placeholder="Örn. 15.120.1001" /></label>
-                    <label className="hk-field"><span>İş Kalemi Tanımı *</span><input name="description" required placeholder="Örn. Galvaniz hava kanalı montajı" /></label>
+                    <label className="hk-field"><span>Poz No</span><input name="pozNo" required placeholder="Örn. 15.120.1001" /></label>
+                    <label className="hk-field"><span>İş Kalemi Tanımı</span><input name="description" required placeholder="Örn. Galvaniz hava kanalı montajı" /></label>
                     <label className="hk-field">
                       <span>Birim</span>
                       <select name="unit" defaultValue="m2">
@@ -902,7 +902,7 @@ export default function HakedisWorkspace() {
                         />
                       </div>
                     )}
-                    <div className="hk-table-wrap">
+                    <div className="hk-table-wrap" role="region" aria-label="Tablo" tabIndex={0}>
                       <table className="hk-table">
                         <thead>
                           <tr>

@@ -93,7 +93,7 @@ export function HakedisTerms({ contract, balances, notice, settings, canEdit, bu
     <section className="hk-card">
       <div className="hk-card-head"><h2>Vergi oranları ve sınırlar</h2><span className="hk-muted">Bütün sözleşmelerde geçerlidir</span></div>
       <p className="hk-muted">Oranı siz girersiniz; kaydedilmeyen oran hesaba katılmaz. Yeni dönem açılırken dönem sonu tarihinde geçerli oran alınır.</p>
-      {settings.length > 0 && <div className="hk-table-wrap"><table className="hk-table"><thead><tr><th>Ayar</th><th className="num">Değer</th><th>Geçerlilik başlangıcı</th><th>Kaynak</th>{canEdit && <th><span className="sr-only">İşlem</span></th>}</tr></thead><tbody>
+      {settings.length > 0 && <div className="hk-table-wrap" role="region" aria-label="Tablo" tabIndex={0}><table className="hk-table"><thead><tr><th>Ayar</th><th className="num">Değer</th><th>Geçerlilik başlangıcı</th><th>Kaynak</th>{canEdit && <th><span className="sr-only">İşlem</span></th>}</tr></thead><tbody>
         {settings.map((row) => <tr key={`${row.kind}:${row.effective_from}`}><td>{TAX_LABELS[row.kind]}</td><td className="num"><strong>{settingValue(row.kind, row.value)}</strong></td><td>{formatDateTr(row.effective_from)}{row.effective_from > todayTr() ? " (henüz başlamadı)" : ""}</td><td>{row.source}</td>
           {canEdit && <td><button type="button" className="hk-btn hk-btn-danger" disabled={busy} aria-label={`${TAX_LABELS[row.kind]} ${formatDateTr(row.effective_from)} ayarını sil`} onClick={() => { if (window.confirm("Bu vergi ayarı silinsin mi? Açılmış dönemler etkilenmez.")) void onAction({ action: "delete_tax_setting", kind: row.kind, effectiveFrom: row.effective_from }, "Vergi ayarı silindi."); }}>Sil</button></td>}</tr>)}
       </tbody></table></div>}

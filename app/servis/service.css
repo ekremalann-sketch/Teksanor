@@ -208,7 +208,7 @@
 .service-cash-kpis b{font-size:1.3rem}
 .service-cash-table{width:100%;border-collapse:collapse;font-size:.95rem}.service-cash-table th,.service-cash-table td{padding:8px;border-bottom:1px solid rgb(227 232 238);text-align:left}
 .service-cash-list{padding-left:18px;max-height:360px;overflow:auto}
-@media (max-width:560px){.service-cash-kpis{grid-template-columns:1fr}.service-cash-table{display:block;overflow-x:auto}}
+@media (max-width:560px){.service-cash-kpis{grid-template-columns:1fr}.service-cash-table{min-width:460px}}
 .service-stock-badge{display:inline-block;margin-left:10px;font-size:.85rem;padding:4px 10px;border-radius:999px;background:rgb(255 244 224);color:rgb(138 90 0);vertical-align:middle}
 .service-stock-low td{background:rgb(255 250 240)}
 .service-table-wrap{overflow-x:auto}
@@ -274,3 +274,4 @@
 .service-money summary>span{margin-left:auto}.service-money summary{justify-content:flex-start!important}
 .service-cash>button,.plan-toolbar button{background:#fff!important;color:var(--sv-ink)!important;border-color:#b7c6d6!important}
 @media(min-width:761px){.cs-content .service-savebar{position:static;margin-top:4px;padding:0;border:0;box-shadow:none}.service-shell .service-savebar>button{width:auto}.service-shell{padding-bottom:32px}}
+.flow-list input:not([type=checkbox]),.flow-add input:not([type=checkbox]){min-height:44px}

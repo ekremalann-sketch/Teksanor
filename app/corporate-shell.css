@@ -246,6 +246,9 @@
 }
 
 .cs-breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--ui-muted);
   text-decoration: none;
   font-weight: 600;

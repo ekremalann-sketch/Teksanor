@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { PUBLIC_NAV } from "@/lib/public-nav";
 import { ArrowRight, Mail, MapPin, ShieldCheck } from "lucide-react";
 
 export function PublicHeader() {
@@ -9,15 +10,10 @@ export function PublicHeader() {
         <img src="/assets/teksanor-logo-dark.webp" alt="Teksanor" width={400} height={160} />
       </Link>
       <nav aria-label="Kurumsal menü">
-        <Link href="/platform">Platform</Link>
-        <Link href="/sektorler">Sektörler</Link>
-        <Link href="/entegrasyonlar">Entegrasyonlar</Link>
-        <Link href="/guven">Güven</Link>
-        <Link href="/hakkimizda">Hakkımızda</Link>
+        {PUBLIC_NAV.map((item) => <Link key={item.href} href={item.href}>{item.label}</Link>)}
       </nav>
       <div className="enterprise-actions">
         <Link href="/en" lang="en" hrefLang="en">English</Link>
-        <Link href="/fiyatlandirma">Paketler</Link>
         <Link className="enterprise-login" href="/giris">Giriş yap <ArrowRight size={16} /></Link>
       </div>
     </header>

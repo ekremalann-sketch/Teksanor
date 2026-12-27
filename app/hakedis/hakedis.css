@@ -660,8 +660,24 @@
 .hk-page :is(.hk-btn, .hk-tab, .hk-field input:not([type="checkbox"]), .hk-field select, .hk-list-item, .cell-input, .cell-note) {
   min-height: 44px;
 }
+.hk-table :is(td, th) {
+  height: auto;
+}
+.hk-page main > *,
+.hk-terms > * {
+  min-width: 0;
+}
+.hk-alert span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.hk-card-head {
+  flex-wrap: wrap;
+}
 .hk-terms {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 .hk-terms fieldset {
@@ -771,6 +787,16 @@
   }
   .hk-table {
     font-size: 11px;
+  }
+  .hk-table :is(td, th) {
+    padding: 5px 8px;
+    color: #102035;
+  }
+  .hk-table th {
+    color: #fff;
+  }
+  .hk-table tr {
+    break-inside: avoid;
   }
   .hk-table th {
     -webkit-print-color-adjust: exact;

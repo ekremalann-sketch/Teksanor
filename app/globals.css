@@ -1872,3 +1872,12 @@ img[src*="teksanor-logo"]{aspect-ratio:5/2;object-fit:contain}
 .sector-question label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
 .sector-question input { min-height: 44px; padding: 0 12px; border: 1px solid #8aa0b4; border-radius: 8px; font: inherit; }
 .sector-question button { min-height: 44px; padding: 0 16px; border: 1px solid #0a172a; border-radius: 8px; background: #fff; color: #0a172a; font: inherit; font-weight: 600; cursor: pointer; }
+.cs-content :is(.sr-card, .mh-card, .service-shell) td, .service-print td { height: auto; color: #26394f; font-size: 14px; white-space: normal; }
+.panel-heading h1 .subscription-badge { margin-left: 12px; vertical-align: middle; font-size: 12px; font-style: normal; letter-spacing: 0; }
+.app-error-page section button { min-height: 44px; padding: 0 16px; border: 1px solid currentcolor; border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+/* Okunurluk: açık zeminde soluk kalan yardımcı metinler (WCAG AA) ve dokunma hedefi. */
+.dashboard-main :is(.table-heading p, .table-heading > span, .asset-summary-grid span, .project-card-top > span:first-child, .project-card-grid article > p, .company-profile-head span, .company-profile-head p, .company-privacy > span, .expense-side > span, .expense-side > p, .upload-zone > p, .empty-state p) { color: #44566b; }
+.privacy-public-page > span { color: #475569; }
+.preview-select select, .users-filter button, .users-search input { min-height: 44px; }
+.dashboard-main :is(.activity-link, .setup-list a, .home-more a) { display: inline-flex; align-items: center; min-height: 44px; }
+.customer-history li a { min-height: 44px; }

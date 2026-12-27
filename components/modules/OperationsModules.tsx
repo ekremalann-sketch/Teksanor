@@ -44,18 +44,18 @@ async function api(url: string, organizationId: string, method: string, payload?
 
 const badge = (bg: string, fg: string): React.CSSProperties => ({ background: bg, color: fg, padding: "3px 10px", borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: "nowrap", display: "inline-block" });
 const priorityColor: Record<string, [string, string, string]> = {
-  low: ["#eef2f7", "#5b6b7f", "Düşük"], normal: ["#e7f0ff", "#2563eb", "Normal"], high: ["#fff2e0", "#c2670a", "Yüksek"], critical: ["#fde8e8", "#c0392b", "Kritik"],
+  low: ["#eef2f7", "#5b6b7f", "Düşük"], normal: ["#e7f0ff", "#2563eb", "Normal"], high: ["#fff2e0", "#8a4500", "Yüksek"], critical: ["#fde8e8", "#c0392b", "Kritik"],
 };
 function PriorityBadge({ value }: { value: string }) { const [bg, fg, label] = priorityColor[value] ?? priorityColor.normal; return <span style={badge(bg, fg)}>{label}</span>; }
-function StatusBadge({ map, value }: { map: Record<string, [string, string, string]>; value: string }) { const [bg, fg, label] = map[value] ?? ["#eef2f7", "#5b6b7f", value]; return <span style={badge(bg, fg)}>{label}</span>; }
+function StatusBadge({ map, value }: { map: Record<string, [string, string, string]>; value: string }) { const [bg, fg, label] = map[value] ?? ["#eef2f7", "#475569", value]; return <span style={badge(bg, fg)}>{label}</span>; }
 
-const taskStatus: Record<string, [string, string, string]> = { open: ["#eef2f7", "#5b6b7f", "Açık"], in_progress: ["#fff2e0", "#c2670a", "Sürüyor"], done: ["#e4f5ec", "#1a8c53", "Tamamlandı"], cancelled: ["#fde8e8", "#c0392b", "İptal"] };
-const woStatus: Record<string, [string, string, string]> = { open: ["#eef2f7", "#5b6b7f", "Açık"], assigned: ["#e7f0ff", "#2563eb", "Atandı"], in_progress: ["#fff2e0", "#c2670a", "Sürüyor"], completed: ["#e4f5ec", "#1a8c53", "Tamamlandı"], cancelled: ["#fde8e8", "#c0392b", "İptal"] };
-const visitStatus: Record<string, [string, string, string]> = { planned: ["#e7f0ff", "#2563eb", "Planlandı"], completed: ["#e4f5ec", "#1a8c53", "Tamamlandı"], cancelled: ["#fde8e8", "#c0392b", "İptal"] };
-const procStatus: Record<string, [string, string, string]> = { draft: ["#eef2f7", "#5b6b7f", "Taslak"], pending: ["#fdf3d6", "#a9820a", "Onay bekliyor"], approved: ["#e7f0ff", "#2563eb", "Onaylandı"], ordered: ["#efe6fb", "#7c3aed", "Sipariş verildi"], delivered: ["#e4f5ec", "#1a8c53", "Teslim alındı"], cancelled: ["#fde8e8", "#c0392b", "İptal"] };
-const custStatus: Record<string, [string, string, string]> = { lead: ["#eef2f7", "#5b6b7f", "Aday"], prospect: ["#e7f0ff", "#2563eb", "Görüşülüyor"], active: ["#e4f5ec", "#1a8c53", "Aktif müşteri"], inactive: ["#fde8e8", "#c0392b", "Pasif"] };
-const empStatus: Record<string, [string, string, string]> = { active: ["#e4f5ec", "#1a8c53", "Aktif"], on_leave: ["#fff2e0", "#c2670a", "İzinde"], inactive: ["#eef2f7", "#5b6b7f", "Ayrıldı"] };
-const riskStatus: Record<string, [string, string, string]> = { identified: ["#fdf3d6", "#a9820a", "Belirlendi"], mitigating: ["#e7f0ff", "#2563eb", "Önlem alınıyor"], resolved: ["#e4f5ec", "#1a8c53", "Çözüldü"], accepted: ["#eef2f7", "#5b6b7f", "Kabul edildi"] };
+const taskStatus: Record<string, [string, string, string]> = { open: ["#eef2f7", "#475569", "Açık"], in_progress: ["#fff2e0", "#8a4500", "Sürüyor"], done: ["#e4f5ec", "#0f6238", "Tamamlandı"], cancelled: ["#fde8e8", "#9b2a1e", "İptal"] };
+const woStatus: Record<string, [string, string, string]> = { open: ["#eef2f7", "#475569", "Açık"], assigned: ["#e7f0ff", "#1d4fc4", "Atandı"], in_progress: ["#fff2e0", "#8a4500", "Sürüyor"], completed: ["#e4f5ec", "#0f6238", "Tamamlandı"], cancelled: ["#fde8e8", "#9b2a1e", "İptal"] };
+const visitStatus: Record<string, [string, string, string]> = { planned: ["#e7f0ff", "#1d4fc4", "Planlandı"], completed: ["#e4f5ec", "#0f6238", "Tamamlandı"], cancelled: ["#fde8e8", "#9b2a1e", "İptal"] };
+const procStatus: Record<string, [string, string, string]> = { draft: ["#eef2f7", "#475569", "Taslak"], pending: ["#fdf3d6", "#6b5200", "Onay bekliyor"], approved: ["#e7f0ff", "#1d4fc4", "Onaylandı"], ordered: ["#efe6fb", "#7c3aed", "Sipariş verildi"], delivered: ["#e4f5ec", "#0f6238", "Teslim alındı"], cancelled: ["#fde8e8", "#9b2a1e", "İptal"] };
+const custStatus: Record<string, [string, string, string]> = { lead: ["#eef2f7", "#475569", "Aday"], prospect: ["#e7f0ff", "#1d4fc4", "Görüşülüyor"], active: ["#e4f5ec", "#0f6238", "Aktif müşteri"], inactive: ["#fde8e8", "#9b2a1e", "Pasif"] };
+const empStatus: Record<string, [string, string, string]> = { active: ["#e4f5ec", "#0f6238", "Aktif"], on_leave: ["#fff2e0", "#8a4500", "İzinde"], inactive: ["#eef2f7", "#475569", "Ayrıldı"] };
+const riskStatus: Record<string, [string, string, string]> = { identified: ["#fdf3d6", "#6b5200", "Belirlendi"], mitigating: ["#e7f0ff", "#1d4fc4", "Önlem alınıyor"], resolved: ["#e4f5ec", "#0f6238", "Çözüldü"], accepted: ["#eef2f7", "#475569", "Kabul edildi"] };
 
 const orderTypeLabel: Record<string, string> = { maintenance: "Bakım", repair: "Onarım", installation: "Kurulum", inspection: "Kontrol", other: "Diğer" };
 const visitTypeLabel: Record<string, string> = { inspection: "Kontrol", installation: "Kurulum", maintenance: "Bakım", support: "Destek", audit: "Denetim", other: "Diğer" };
@@ -124,7 +124,7 @@ export function TasksView({ items, organizationId, onReload, notify, search = ""
     <section className="payment-period-bar"><div><span>DURUM FİLTRESİ</span><b>Görevleri duruma göre süzün</b></div><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{filters.map(([id, label]) => <button key={id} type="button" className={filter === id ? "panel-primary" : "outline-button"} style={{ padding: "8px 14px" }} onClick={() => { setFilter(id); onFilterChange?.(id); }}>{label}</button>)}</div></section>
     <section className="table-card">
       <div className="table-heading"><div><h3>Görevler</h3><p>Durumu değiştirmek için ilgili düğmeyi kullanın.</p></div><span>{filtered.length} kayıt</span></div>
-      {filtered.length ? <div className="responsive-table"><table><thead><tr><th>Görev</th><th>Departman</th><th>Sorumlu</th><th>Öncelik</th><th>Son tarih</th><th>Durum</th><th /></tr></thead><tbody>
+      {filtered.length ? <div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Görev</th><th>Departman</th><th>Sorumlu</th><th>Öncelik</th><th>Son tarih</th><th>Durum</th><th /></tr></thead><tbody>
         {filtered.map((t) => <tr key={t.id}><td><b>{t.title}</b>{t.description && <small className="cell-note" style={{ display: "block", color: "#6b7a8d" }}>{t.description}</small>}</td><td>{t.department}</td><td>{t.assignee_name || "Atanmadı"}</td><td><PriorityBadge value={t.priority} /></td><td>{fmtDate(t.due_date)}</td><td><StatusBadge map={taskStatus} value={t.status} /></td><td><div className="row-actions" style={{ display: "flex", gap: 6 }}>{t.status !== "done" && <button title="Tamamlandı olarak işaretle" onClick={() => void setStatus(t, "done")}><Check size={15} /></button>}{t.status === "open" && <button title="Başlat" onClick={() => void setStatus(t, "in_progress")}><Clock size={15} /></button>}<button className="danger" title="Sil" onClick={() => void remove(t.id)}><Trash2 size={15} /></button></div></td></tr>)}
       </tbody></table></div> : <ModuleEmpty icon={CheckSquare} title="Görev bulunmuyor" text="Yeni görev düğmesiyle ilk görevi ekleyin." onAdd={() => setOpen(true)} addLabel="Yeni görev" />}
     </section>
@@ -157,7 +157,7 @@ export function WorkOrdersView({ items, organizationId, onReload, notify, search
       <div className="project-card-top"><span>{w.order_number} · {orderTypeLabel[w.order_type]}</span><StatusBadge map={woStatus} value={w.status} /></div>
       <h3>{w.title}</h3><p>{w.description || "Açıklama eklenmedi."}</p>
       <dl><div><dt>Müşteri</dt><dd>{w.customer_name || "—"}</dd></div><div><dt>Konum</dt><dd>{w.location || "—"}</dd></div><div><dt>Sorumlu</dt><dd>{w.assigned_to || "Atanmadı"}</dd></div><div><dt>Planlanan</dt><dd>{fmtDate(w.scheduled_date)}</dd></div></dl>
-      <div style={{ display: "flex", gap: 8, marginTop: 12, alignItems: "center" }}><PriorityBadge value={w.priority} />{step && <button className="panel-primary" style={{ padding: "7px 12px", marginLeft: "auto" }} onClick={() => void setStatus(w, step[0])}>{step[1]}</button>}<button className="outline-button" style={{ padding: "7px 10px", marginLeft: step ? 0 : "auto" }} onClick={() => void remove(w.id)}><Trash2 size={15} /></button></div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12, alignItems: "center" }}><PriorityBadge value={w.priority} />{step && <button className="panel-primary" style={{ padding: "7px 12px", marginLeft: "auto" }} onClick={() => void setStatus(w, step[0])}>{step[1]}</button>}<button className="outline-button" style={{ padding: "7px 10px", marginLeft: step ? 0 : "auto" }} aria-label="Kaydı sil" onClick={() => void remove(w.id)}><Trash2 size={15} /></button></div>
     </article>; })}</section> : <section className="table-card"><ModuleEmpty icon={Wrench} title="İş emri bulunmuyor" text="Yeni kayıtlar Servis masasında açılır; mevcut kayıtlar korunur." onAdd={() => window.location.assign("/servis?create=1")} addLabel="Yeni servis talebi" /></section>}
 
   </>;
@@ -182,7 +182,7 @@ export function FieldVisitsView({ items, organizationId, onReload, notify, searc
     <PanelHead eyebrow="SAHA HAREKETLERİ" title="Saha ziyaretlerini tarih sırasıyla izleyin." text="Kontrol, kurulum, bakım ve destek ziyaretlerini bulgu ve süreyle birlikte kaydedin." count={`${items.length} ziyaret`} action={<button className="panel-primary" onClick={() => setOpen(true)}><Plus size={17} /> Yeni ziyaret</button>} />
     <section className="table-card">
       <div className="table-heading"><div><h3>Saha ziyaretleri</h3><p>En yeni ziyaretler üstte listelenir.</p></div><span>{filtered.length} kayıt</span></div>
-      {filtered.length ? <div className="responsive-table"><table><thead><tr><th>No</th><th>Tarih</th><th>Ziyaretçi</th><th>Müşteri</th><th>Konum</th><th>Tür</th><th>Süre</th><th>Durum</th><th /></tr></thead><tbody>
+      {filtered.length ? <div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>No</th><th>Tarih</th><th>Ziyaretçi</th><th>Müşteri</th><th>Konum</th><th>Tür</th><th>Süre</th><th>Durum</th><th /></tr></thead><tbody>
         {filtered.map((v) => <tr key={v.id}><td><b>{v.visit_number}</b></td><td>{fmtDate(v.visit_date)}</td><td>{v.visitor_name}</td><td>{v.customer_name || "—"}</td><td>{v.location}</td><td>{visitTypeLabel[v.visit_type]}</td><td>{v.duration_hours ? `${v.duration_hours} sa` : "—"}</td><td><StatusBadge map={visitStatus} value={v.status} /></td><td><div className="row-actions" style={{ display: "flex", gap: 6 }}>{v.status === "planned" && <button title="Tamamlandı" onClick={() => void complete(v)}><Check size={15} /></button>}<button className="danger" title="Sil" onClick={() => void remove(v.id)}><Trash2 size={15} /></button></div></td></tr>)}
       </tbody></table></div> : <ModuleEmpty icon={MapPin} title="Saha ziyareti yok" text="Yeni ziyaret düğmesiyle ilk kaydı ekleyin." onAdd={() => setOpen(true)} addLabel="Yeni ziyaret" />}
     </section>
@@ -224,7 +224,7 @@ export function ProcurementView({ items, organizationId, onReload, notify, searc
       <div className="project-card-top"><span>{p.request_number} · {p.department}</span><StatusBadge map={procStatus} value={p.status} /></div>
       <h3>{p.title}</h3><p>{p.description || "Açıklama eklenmedi."}</p>
       <dl><div><dt>Tedarikçi</dt><dd>{p.supplier_name || "—"}</dd></div><div><dt>Miktar</dt><dd>{p.quantity} {p.unit || "adet"}</dd></div><div><dt>Toplam tutar</dt><dd><b>{fmtMoney(p.total_price)}</b></dd></div><div><dt>İstenen tarih</dt><dd>{fmtDate(p.required_date)}</dd></div></dl>
-      <div style={{ display: "flex", gap: 8, marginTop: 12, alignItems: "center" }}><PriorityBadge value={p.priority} />{step && p.status !== "cancelled" && <button className="panel-primary" style={{ padding: "7px 12px", marginLeft: "auto" }} onClick={() => void setStatus(p, step[0])}>{step[1]}</button>}{["draft", "pending", "approved"].includes(p.status) && <button className="outline-button" style={{ padding: "7px 10px" }} onClick={() => void setStatus(p, "cancelled")}>İptal</button>}<button className="outline-button" style={{ padding: "7px 10px", marginLeft: step ? 0 : "auto" }} onClick={() => void remove(p.id)}><Trash2 size={15} /></button></div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12, alignItems: "center" }}><PriorityBadge value={p.priority} />{step && p.status !== "cancelled" && <button className="panel-primary" style={{ padding: "7px 12px", marginLeft: "auto" }} onClick={() => void setStatus(p, step[0])}>{step[1]}</button>}{["draft", "pending", "approved"].includes(p.status) && <button className="outline-button" style={{ padding: "7px 10px" }} onClick={() => void setStatus(p, "cancelled")}>İptal</button>}<button className="outline-button" style={{ padding: "7px 10px", marginLeft: step ? 0 : "auto" }} aria-label="Kaydı sil" onClick={() => void remove(p.id)}><Trash2 size={15} /></button></div>
     </article>; })}</section> : <section className="table-card"><ModuleEmpty icon={ShoppingCart} title="Satın alma talebi yok" text="Yeni talep düğmesiyle ilk kaydı oluşturun." onAdd={() => setOpen(true)} addLabel="Yeni talep" /></section>}
     {open && <ModuleModal eyebrow="SATIN ALMA TALEBİ" title="Yeni satın alma talebi" onClose={() => setOpen(false)} onSubmit={submit} saving={saving}>
       <div className="form-grid">
@@ -336,7 +336,7 @@ export function CrmView({ items, organizationId, onReload, notify, search = "" }
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>{interactionLabel[i.interaction_type]}</b><small style={{ color: "#6b7a8d" }}>{fmtDate(i.interaction_date)}</small></div>
             <p style={{ margin: "6px 0 0", fontSize: 14 }}>{i.summary}</p>
             {i.outcome && <small style={{ color: "#6b7a8d", display: "block", marginTop: 4 }}>Sonuç: {i.outcome}</small>}
-            {i.next_action && <small style={{ color: "#c2670a", display: "block", marginTop: 4 }}>Sonraki adım: {i.next_action} {i.next_action_date ? `(${fmtDate(i.next_action_date)})` : ""}</small>}
+            {i.next_action && <small style={{ color: "#8a4500", display: "block", marginTop: 4 }}>Sonraki adım: {i.next_action} {i.next_action_date ? `(${fmtDate(i.next_action_date)})` : ""}</small>}
           </div>)}</div> : <ModuleEmpty icon={MessageCircle} title="Görüşme kaydı yok" text="Görüşme ekle düğmesiyle ilk kaydı oluşturun." />}
         </> : <ModuleEmpty icon={Users2} title="Müşteri seçin" text="Soldaki listeden bir müşteri seçin." />}
       </div>
@@ -380,7 +380,7 @@ export function HrView({ items, organizationId, onReload, notify, search = "" }:
         <div className="project-card-top"><span>{e.title || "Görev belirtilmedi"}</span><StatusBadge map={empStatus} value={e.status} /></div>
         <h3>{e.full_name}</h3>
         <dl><div><dt>Çalışma türü</dt><dd>{empTypeLabel[e.employment_type]}</dd></div><div><dt>Başlangıç</dt><dd>{fmtDate(e.start_date)}</dd></div><div><dt>E-posta</dt><dd>{e.email || "—"}</dd></div><div><dt>Telefon</dt><dd>{e.phone || "—"}</dd></div></dl>
-        <div style={{ display: "flex", marginTop: 12 }}><button className="outline-button" style={{ padding: "7px 10px", marginLeft: "auto" }} onClick={() => void remove(e.id)}><Trash2 size={15} /></button></div>
+        <div style={{ display: "flex", marginTop: 12 }}><button className="outline-button" style={{ padding: "7px 10px", marginLeft: "auto" }} aria-label="Kaydı sil" onClick={() => void remove(e.id)}><Trash2 size={15} /></button></div>
       </article>)}</section>
     </section>) : <section className="table-card"><ModuleEmpty icon={Users2} title="Çalışan kaydı yok" text="Yeni çalışan düğmesiyle ilk kaydı ekleyin." onAdd={() => setOpen(true)} addLabel="Yeni çalışan" /></section>}
     {open && <ModuleModal eyebrow="ÇALIŞAN" title="Yeni çalışan ekle" onClose={() => setOpen(false)} onSubmit={submit} saving={saving}>
@@ -431,7 +431,7 @@ export function RisksView({ items, organizationId, onReload, notify, search = ""
     </section>
     <section className="table-card">
       <div className="table-heading"><div><h3>Risk kayıtları</h3><p>Puan = olasılık × etki</p></div><span>{filtered.length} kayıt</span></div>
-      {filtered.length ? <div className="responsive-table"><table><thead><tr><th>Risk</th><th>Departman</th><th>Kategori</th><th>Olasılık</th><th>Etki</th><th>Puan</th><th>Sorumlu</th><th>Durum</th><th /></tr></thead><tbody>
+      {filtered.length ? <div className="responsive-table" role="region" aria-label="Tablo" tabIndex={0}><table><thead><tr><th>Risk</th><th>Departman</th><th>Kategori</th><th>Olasılık</th><th>Etki</th><th>Puan</th><th>Sorumlu</th><th>Durum</th><th /></tr></thead><tbody>
         {[...filtered].sort((a, b) => scoreOf(b) - scoreOf(a)).map((r) => { const score = scoreOf(r); return <tr key={r.id}><td><b>{r.title}</b>{r.mitigation_plan && <small className="cell-note" style={{ display: "block", color: "#6b7a8d" }}>Önlem: {r.mitigation_plan}</small>}</td><td>{r.department}</td><td>{riskCategoryLabel[r.category]}</td><td>{likelihoodLabel[r.likelihood]}</td><td>{impactLabel[r.impact]}</td><td><span style={badge(cellColor(score), "#fff")}>{score}</span></td><td>{r.owner_name || "—"}</td><td><StatusBadge map={riskStatus} value={r.status} /></td><td><div className="row-actions" style={{ display: "flex", gap: 6 }}>{r.status !== "resolved" && <button title="Çözüldü olarak işaretle" onClick={() => void setStatus(r, "resolved")}><Check size={15} /></button>}<button className="danger" title="Sil" onClick={() => void remove(r.id)}><Trash2 size={15} /></button></div></td></tr>; })}
       </tbody></table></div> : <ModuleEmpty icon={AlertOctagon} title="Risk kaydı yok" text="Yeni risk düğmesiyle ilk kaydı ekleyin." onAdd={() => setOpen(true)} addLabel="Yeni risk" />}
     </section>

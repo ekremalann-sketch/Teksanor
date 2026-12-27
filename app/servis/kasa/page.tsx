@@ -48,7 +48,7 @@ export default function CashPage(){
     <div><small>Gider</small><b>{money(data.expenseCents)}</b></div>
     <div><small>Net kasa</small><b>{money(data.netCents)}</b></div>
    </section>
-   <section className="service-card"><h2>Yönteme göre</h2>{data.byMethod.length?<table className="service-cash-table"><thead><tr><th>Yöntem</th><th>Giren</th><th>İade/iptal</th><th>Gider</th><th>Net</th></tr></thead><tbody>{data.byMethod.map(m=><tr key={m.method}><td>{m.label}</td><td>{money(m.inCents)}</td><td>{money(m.outCents)}</td><td>{money(m.expenseCents)}</td><td><b>{money(m.netCents)}</b></td></tr>)}</tbody></table>:<p>Bu dönemde hareket yok.</p>}</section>
+   <section className="service-card"><h2>Yönteme göre</h2>{data.byMethod.length?<div className="service-table-wrap" role="region" aria-label="Yönteme göre tutarlar" tabIndex={0}><table className="service-cash-table"><thead><tr><th>Yöntem</th><th>Giren</th><th>İade/iptal</th><th>Gider</th><th>Net</th></tr></thead><tbody>{data.byMethod.map(m=><tr key={m.method}><td>{m.label}</td><td>{money(m.inCents)}</td><td>{money(m.outCents)}</td><td>{money(m.expenseCents)}</td><td><b>{money(m.netCents)}</b></td></tr>)}</tbody></table></div>:<p>Bu dönemde hareket yok.</p>}</section>
    <section className="service-card"><h2>Kim tahsil etti</h2>{data.byActor.length?<ul>{data.byActor.map(a=><li key={a.actor}>{a.actor} · {a.count} hareket · <b>{money(a.netCents)}</b></li>)}</ul>:<p>Bu dönemde tahsilat yok.</p>}</section>
    {data.canEdit&&<section className="service-card"><h2>Gider ekle</h2>
     <form className="service-grid" onSubmit={e=>void addExpense(e)}>

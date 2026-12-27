@@ -20,7 +20,7 @@ export function BoqTable({ items, currency, canEdit, busy, onAction }: Props) {
     if (window.confirm(`${item.poz_no} · ${item.description} pozu silinsin mi? Taslak dönemlerdeki metrajı da silinir.`)) void onAction({ action: "delete_boq_item", id: item.id }, `${item.poz_no} pozu silindi.`);
   }
   if (!items.length) return <p className="hk-muted">Henüz poz eklenmedi.</p>;
-  return <div className="hk-table-wrap">
+  return <div className="hk-table-wrap" role="region" aria-label="Tablo" tabIndex={0}>
     {error && <p role="alert" className="hk-hint uyari">{error}</p>}
     <table className="hk-table">
       <thead><tr><th>Poz No</th><th>İş Kalemi</th><th>Birim</th><th className="num">Sözleşme Miktarı</th><th className="num">Birim Fiyat</th><th className="num">Sözleşme Tutarı</th>{canEdit && <th><span className="sr-only">İşlem</span></th>}</tr></thead>

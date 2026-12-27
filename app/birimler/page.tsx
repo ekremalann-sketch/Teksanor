@@ -90,9 +90,9 @@ function Overview({ onOpen, onNetwork, onReport }: { onOpen: (slug: string) => v
       <Kpi label="Beklemede" value={totals.blocked} tone={totals.blocked ? "amber" : undefined} active={filter === "blocked"} onClick={pick("blocked")} />
     </section>}
     {filter !== "all" && <p className="dept-filter">Yalnız {FILTER_LABEL[filter].toLocaleLowerCase("tr-TR")} olan birimler gösteriliyor. <button type="button" onClick={() => setFilter("all")}>Filtreyi kaldır</button></p>}
-    {data && totals.open === 0 && ["Firma sahibi", "Firma yöneticisi", "Platform yetkilisi"].includes(data.label) && <div className="dept-empty"><h2>Henüz süreç yok</h2><p>Ekranların nasıl çalıştığını görmek için örnek süreçler ekleyebilirsiniz. Başlıkları “[Örnek]” ile başlar; iptal ederek kaldırabilirsiniz.</p><div className="service-actions"><button type="button" className="primary" onClick={() => call("/api/departments", { method: "POST", body: JSON.stringify({ action: "demo.seed" }) }).then(() => call<{ departments: Summary[]; label: string; organization: { name: string } }>("/api/departments").then(setData)).catch((e) => setMsg(e.message))}>Örnek süreçleri ekle</button></div></div>}
+    {data && totals.open === 0 && <div className="dept-empty"><h2>Henüz açık süreç yok</h2><p>Aşağıdan bir birim seçip ilk süreci başlatın; onaylandıkça sıradaki birime kendiliğinden geçer.</p></div>}
     <section className="dept-tiles" aria-label="Birim listesi">
-      {sorted.map((d) => <button type="button" key={d.slug} className={`dept-tile ${d.overdue ? "alert" : ""}`} onClick={() => onOpen(d.slug)} aria-label={`${d.short} (${d.name}): ${d.open} açık, ${d.overdue} geciken. Birimi aç`}>
+      {sorted.map((d) => <button type="button" key={d.slug} className={`dept-tile ${d.overdue ? "alert" : ""}`} onClick={() => onOpen(d.slug)}>
         <span className="dept-tile-head"><b>{d.short}</b>{d.role === "member" && <em>Talep</em>}</span>
         <span className="dept-tile-name">{d.name}</span>
         <span className="dept-tile-mission">{d.mission}</span>
