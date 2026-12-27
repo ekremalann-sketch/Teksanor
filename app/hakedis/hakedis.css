@@ -170,9 +170,21 @@
 
 .hk-grid-main {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-space-4);
   align-items: start;
+}
+
+/* Sözleşme ve dönem seçimi üstte durur; metraj tablosu bütün genişliği kullanır. */
+.hk-picker .hk-list {
+  max-height: 190px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+.hk-print-only {
+  display: none !important;
 }
 
 .hk-card {
@@ -640,7 +652,7 @@
   }
 }
 
-@page {
+@page hakedis {
   size: A4;
   margin: 14mm;
 }
@@ -663,6 +675,8 @@
     display: block;
   }
   .hk-print-sheet {
+    display: flex !important;
+    page: hakedis;
     border: none;
     padding: 0;
     box-shadow: none;

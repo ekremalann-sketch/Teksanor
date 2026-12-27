@@ -605,7 +605,7 @@ td b { color: #30445c; }
 
 @media (max-width: 820px) {
   .dashboard-shell { display: block; }
-  .dashboard-sidebar { width: 274px; position: fixed; left: 0; transform: translateX(-102%); transition: transform .25s ease; box-shadow: 16px 0 50px rgba(0,0,0,.28); }.dashboard-sidebar.open { transform: translateX(0); }
+  .dashboard-sidebar { width: 274px; position: fixed; left: 0; transform: translateX(-102%); transition: transform .25s ease; }.dashboard-sidebar.open { transform: translateX(0); box-shadow: 16px 0 50px rgba(0,0,0,.28); }
   .sidebar-backdrop { position: fixed; z-index: 35; inset: 0; border: 0; background: rgba(2,8,15,.55); }
   .mobile-close { display: grid; flex: 0 0 auto; margin-left: auto; position: relative; z-index: 2; }.mobile-menu, .mobile-panel-back { width: 44px; height: 44px; flex: 0 0 auto; display: grid; place-items: center; border: 0; border-radius: 9px; color: #60778f; background: transparent; }
   .dashboard-topbar { padding: 0 15px; }.topbar-search { width: 100%; min-width: 0; }
@@ -1847,3 +1847,7 @@ img[src*="teksanor-logo"]{aspect-ratio:5/2;object-fit:contain}
 /* Tasarım bulguları (14 Kasım): ekipman kartında QR + Diğer işlemler; tür yönetimi açılır bölümde */
 .asset-card-actions{flex-wrap:wrap}.asset-card-actions details{flex:1;min-width:0}.asset-card-actions details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:#19344f;font-weight:700}.asset-card-actions details label{display:grid;gap:4px;margin:6px 0}.asset-card-actions a.outline-button{min-height:44px;display:inline-flex;align-items:center;text-decoration:none}
 .asset-types-details{margin:18px 0}.asset-types-details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:800;color:#0b2541}
+
+.iban-approval { margin: 0 0 18px; padding: 16px; border: 1px solid #e0b45c; border-radius: 10px; background: #fff8e6; color: #102035; overflow-wrap: anywhere; }
+.iban-approval p { margin: 8px 0; }
+.iban-approval button { min-height: 44px; }

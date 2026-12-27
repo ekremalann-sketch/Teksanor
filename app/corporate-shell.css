@@ -369,7 +369,8 @@
 .cs-subtab {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  flex-shrink: 0;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: 999px;
   border: 1px solid var(--ui-line);
@@ -401,7 +402,7 @@
 }
 
 .cs-enter {
-  animation: shell-enter 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: shell-enter 160ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 @keyframes shell-enter {
@@ -488,11 +489,11 @@
     width: 268px;
     transform: translateX(-104%);
     transition: transform 200ms ease;
-    box-shadow: 16px 0 40px var(--ui-shadow);
   }
 
   .cs-sidebar.open {
     transform: translateX(0);
+    box-shadow: 16px 0 40px var(--ui-shadow);
   }
 
   .cs-menu-btn,

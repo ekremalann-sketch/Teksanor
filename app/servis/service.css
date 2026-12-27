@@ -88,7 +88,15 @@
  .service-detail-heading{flex-direction:column}
  .service-actions button,.service-actions .service-upload{flex:1 1 100%}
 }
-@media print{body *{visibility:hidden!important}.service-print,.service-print *{visibility:visible!important}.service-print{display:block;position:absolute;inset:0;background:#fff;padding:25mm;color:#111;font-size:12pt}.service-print h1{font-size:20pt}.service-print .signature-view{border:0}@page{size:A4;margin:0}}
+/* Yazdırma yalnız servis formu ekrandayken devreye girer. Stil dosyaları uygulama genelinde birlikte yüklendiği için
+   kural başka ekranların (hak ediş, raporlar) çıktısını etkilememelidir. */
+@page servis-formu{size:A4;margin:14mm}
+@media print{
+ body:has(.service-print) *{visibility:hidden}
+ body:has(.service-print) :is(.service-print,.service-print *){visibility:visible}
+ .service-print{display:block;page:servis-formu;position:absolute;inset:0 auto auto 0;width:100%;background:#fff;color:#111;font-size:12pt}
+ .service-print h1{font-size:20pt}.service-print .signature-view{border:0}
+}
 .service-open-link{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:9px;background:var(--sv-navy-2);color:#fff!important;text-decoration:none!important;font-weight:650}
 .service-open-link:hover{background:#15304f}
 
@@ -182,7 +190,7 @@
 .service-check{display:flex;align-items:center;gap:8px}
 
 /* T9: saha fotoğrafları */
-.service-photos{display:grid;gap:10px}.service-photo-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}.service-photo-list li{display:grid}.service-photo-list small{color:rgb(79 97 120)}
+.service-photos{display:grid;gap:10px}.service-photo-list{list-style:none;padding:0;margin:0;display:grid;gap:6px}.service-photo-list li{display:grid}.service-photo-list img{width:160px;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--sv-line)}.service-photo-list small{color:rgb(79 97 120)}
 
 /* T5: akış düzenleyici */
 .flow-list{display:grid;gap:8px;padding-left:22px}.flow-list li{display:grid;gap:6px;padding:10px 12px;border:1px solid rgb(220 229 238);border-radius:10px;background:rgb(255 255 255)}.flow-list li.flow-extra{border-color:rgb(211 173 102);background:rgb(255 251 242)}.flow-list input[type=text],.flow-list li>input{min-height:40px;padding:0 10px;border:1px solid rgb(200 212 224);border-radius:8px;font:inherit}.flow-list details label{display:flex;gap:6px;align-items:center}.flow-add{display:flex;flex-wrap:wrap;gap:10px;align-items:end;border:1px dashed rgb(200 212 224);border-radius:10px;padding:12px}

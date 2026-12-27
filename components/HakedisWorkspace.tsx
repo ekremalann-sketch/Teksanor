@@ -117,7 +117,10 @@ export default function HakedisWorkspace() {
       if (!res.ok) throw new Error(json.error || "Hak ediş verileri alınamadı.");
       setData(json);
       rememberOrganization(json.organization.id);
-      const nextContract = keepContractId || selectedContractId || json.contracts[0]?.id || "";
+      // Bildirimden gelen bağlantı (?report=) ilgili hak edişi doğrudan açar.
+      const linked = keepReportId || selectedReportId ? undefined : json.reports.find((r) => r.id === new URLSearchParams(location.search).get("report"));
+      if (linked) keepReportId = linked.id;
+      const nextContract = keepContractId || linked?.contract_id || selectedContractId || json.contracts[0]?.id || "";
       setSelectedContractId(nextContract);
       const contractReports = json.reports.filter((r) => r.contract_id === nextContract);
       const nextReport = keepReportId || (contractReports.some((r) => r.id === selectedReportId) ? selectedReportId : contractReports[0]?.id || "");

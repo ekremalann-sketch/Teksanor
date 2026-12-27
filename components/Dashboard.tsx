@@ -1,4 +1,5 @@
 "use client";
+import { notificationHref } from "@/lib/notification-links";
 import {goToLogin,goToMfaSetup} from "@/lib/workspace-navigation";
 import { mainMenu, otherModules } from "@/lib/menu";
 import { todayAlerts } from "@/lib/today-alerts";
@@ -10,7 +11,7 @@ import { filterList, listScope } from "@/lib/list-filter";
 import AttentionStrip from "./shared/AttentionStrip";
 import DepartmentWorkspace from "./DepartmentWorkspace";
 
-import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { accessRules, homeFor, type AccessProfile } from "@/lib/access-rules";
 import { useModalKeys } from "./shared/useModalKeys";
 import { ScreenHelpBox } from "./shared/ScreenHelpBox";
@@ -657,7 +658,7 @@ export default function Dashboard() {
             {topbarPanel === "notifications" && <div className="topbar-popover notification-popover">
               <div className="popover-head"><div><span>Bildirim merkezi</span><b>Güncel durum</b></div><button type="button" onClick={() => setTopbarPanel(null)} aria-label="Bildirimleri kapat"><X size={17} /></button></div>
               <div className="notification-summary"><ShieldCheck size={19} /><span><b>Güvenli oturum açık</b><small>Buradaki durum sistem sağlığı değil, yalnızca mevcut oturum bilgisidir.</small></span></div>
-              {dueNotifications.map(n=><a href={n.entity_type === "maintenance_plan" ? "/panel#panel=maintenance" : n.entity_id ? `/servis?job=${encodeURIComponent(n.entity_id)}` : "/servis"} className="notification-row" key={n.id}><span className="notification-mark warning"/><span><b>{n.title}</b><small>{n.body}</small></span></a>)}
+              {dueNotifications.map(n=><a href={notificationHref(n.entity_type, n.entity_id)} className="notification-row" key={n.id}><span className="notification-mark warning"/><span><b>{n.title}</b><small>{n.body}</small></span></a>)}
               {data.attentionCount > 0 ? <button type="button" className="notification-row" onClick={() => { navigate("payments"); setTopbarPanel(null); }}><span className="notification-mark warning" /><span><b>{data.attentionCount} finansal kayıt takip bekliyor</b><small>Ödemeler ve borçlar bölümünü açın.</small></span><ArrowRight size={16} /></button> : dueNotifications.length===0 ? <div className="notification-empty"><Check size={20} /><span><b>Bekleyen önemli bildirim yok</b><small>Yeni gelişmeler burada gösterilecek.</small></span></div> : null}
               {data.activity.slice(0, 2).map((item) => <div className="notification-row static" key={item.id}><span className="notification-mark" /><span><b>{item.details || "Çalışma alanında işlem yapıldı"}</b><small>{new Date(item.created_at).toLocaleString("tr-TR")}</small></span></div>)}
             </div>}
@@ -1044,9 +1045,39 @@ function CompanyView({ organization, profile, organizationId, canManage, onEdit,
         <button type="button" className="panel-primary" onClick={onEdit}><Settings size={16} /> Bilgileri düzenle</button>
       </div>}
     </div>
+    <IbanApproval organizationId={organizationId} onDone={onReload} onError={onError} />
     <div className="company-info-grid">{items.map(([label, value]) => <div key={label}><span>{label}</span><b>{value || "Henüz girilmedi"}</b></div>)}</div>
     <div className="company-privacy"><ShieldCheck size={19} /><span><b>Şirkete özel kayıt</b>Bu bilgiler yalnızca bu çalışma alanına erişimi olan kişiler ve Teksanor platform yetkilileri tarafından görülebilir. Yüklenen logo (PNG/JPEG/WebP, maks. 512 KB) resmi hak ediş çıktılarına otomatik eklenir.</span></div>
   </section>;
+}
+
+type IbanState = { pending: { id: string; previousIban: string; newIban: string | null; newBankName: string | null; note: string; requestedBy: string | null; mine: boolean; canDecide: boolean } | null; otherManagers: number };
+
+/** Bekleyen IBAN değişikliği: isteyen görür ve geri çeker, başka bir firma yöneticisi karar verir. */
+function IbanApproval({ organizationId, onDone, onError }: { organizationId: string; onDone: (msg: string) => Promise<void>; onError: (msg: string) => void }) {
+  const [state, setState] = useState<IbanState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    const response = await fetch("/api/organization/iban", { cache: "no-store", headers: { "X-Organization-Id": organizationId } }).catch(() => null);
+    setState(response?.ok ? await response.json() as IbanState : null);
+  }, [organizationId]);
+  useEffect(() => { void load(); }, [load]);
+  async function decide(action: string, done: string) {
+    setBusy(true); onError("");
+    const response = await fetch("/api/organization/iban", { method: "POST", headers: { "Content-Type": "application/json", "X-Organization-Id": organizationId }, body: JSON.stringify({ id: state?.pending?.id, action }) }).catch(() => null);
+    const result = await response?.json().catch(() => ({})) as { error?: string } | undefined;
+    if (response?.ok) await onDone(done); else onError(result?.error ?? "Bağlantı kurulamadı. Yeniden deneyin.");
+    await load(); setBusy(false);
+  }
+  const pending = state?.pending;
+  if (!pending) return null;
+  return <div className="iban-approval" role="status">
+    <b>IBAN değişikliği onay bekliyor</b>
+    <p>{pending.previousIban} → {pending.newIban ? pending.newIban.replace(/(.{4})/g, "$1 ").trim() : "IBAN silinecek"}{pending.newBankName ? ` · ${pending.newBankName}` : ""}</p>
+    <p>İsteyen: {pending.requestedBy ?? "Bilinmiyor"} · Teyit notu: {pending.note}</p>
+    {pending.canDecide && <div><button type="button" className="panel-primary" disabled={busy} onClick={() => void decide("approve", "IBAN değişikliği onaylandı.")}>Teyit ettim, onayla</button> <button type="button" className="outline-button" disabled={busy} onClick={() => void decide("reject", "IBAN değişikliği reddedildi.")}>Reddet</button></div>}
+    {pending.mine && <><p>{state.otherManagers ? "Başka bir firma yöneticisi onaylayana kadar eski IBAN geçerlidir." : "Onay için firmada ikinci bir yönetici gerekir. Kullanıcılar ekranından yönetici ekleyin; o zamana kadar eski IBAN geçerlidir."}</p><button type="button" className="outline-button" disabled={busy} onClick={() => void decide("cancel", "IBAN değişikliği geri çekildi.")}>İsteği geri çek</button></>}
+  </div>;
 }
 
 function UsersView({ onAdd }: { onAdd: () => void }) { return <section className="users-panel"><div className="users-illustration"><Users size={34} /></div><h2>Göreve göre kontrollü erişim</h2><p>Firma sahibi, üst yönetim, birim yöneticisi, finans, insan kaynakları, bilgi işlem ve çalışan profilleri yalnızca görevleri için gerekli şirket alanlarını görür.</p><div className="role-grid"><div><ShieldCheck /><b>Firma yönetimi</b><span>Firma verilerini ve ekip yetkilerini yönetir; başka şirketlerin kayıtlarına erişemez.</span></div><div><Database /><b>Departman çalışanı</b><span>Kendi görevi ve iş birimi için tanımlanan ekranlarda çalışır. Kritik finans ve kullanıcı yönetimi kapalıdır.</span></div></div><button className="panel-primary" onClick={onAdd}><UserPlus size={17} /> Kullanıcı oluştur</button></section>; }
@@ -1068,10 +1099,10 @@ function EntryModal({ type, latestPeriod, payment, treasury, profile, organizati
     if (type === "manualDebt") payload.action = "debt";
     if (type === "rates") payload.action = "rates";
     const response = await fetch(endpoint, { method: type === "payment" && payment ? "PATCH" : "POST", headers: { "Content-Type": "application/json", "X-Organization-Id": organizationId }, body: JSON.stringify(payload) });
-    const result = await response.json() as { error?: string };
+    const result = await response.json() as { error?: string; ibanPending?: boolean };
     setSaving(false);
     if (!response.ok) { setError(result.error ?? "Kayıt eklenemedi."); close(); return; }
-    await complete(type === "payment" && payment ? "Finans kaydı ve ilgili ayın özeti güncellendi." : type === "project" ? "Proje çalışma alanına eklendi." : type === "user" ? "Kullanıcı oluşturuldu." : type === "rates" ? "Altın referans fiyatları güncellendi." : type === "password" ? "Parolanız güvenle değiştirildi." : type === "company" ? "Firma bilgileri güncellendi." : "Kayıt doğrudan sisteme eklendi.");
+    await complete(type === "payment" && payment ? "Finans kaydı ve ilgili ayın özeti güncellendi." : type === "project" ? "Proje çalışma alanına eklendi." : type === "user" ? "Kullanıcı oluşturuldu." : type === "rates" ? "Altın referans fiyatları güncellendi." : type === "password" ? "Parolanız güvenle değiştirildi." : type === "company" ? result.ibanPending ? "Bilgiler kaydedildi. IBAN değişikliği ikinci yönetici onayını bekliyor." : "Firma bilgileri güncellendi." : "Kayıt doğrudan sisteme eklendi.");
   }
   const headings: Record<ModalType, [string, string]> = {
     payment: ["FİNANS KAYDI", payment ? "Ödeme veya borç kaydını düzenle" : "Yeni ödeme veya borç"], expense: ["GİDER KAYDI", "Yeni gider"],
