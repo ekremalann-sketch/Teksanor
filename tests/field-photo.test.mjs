@@ -58,3 +58,23 @@ test('servis ekranında telefon kamerasıyla fotoğraf ekleme',()=>{
   assert.match(panel,/"image\/webp",0\.8/);
   assert.match(readFileSync('app/servis/page.tsx','utf8'),/<PhotoPanel /);
 });
+
+test('modern Chrome/Safari VP8X WebP kabul edilir; SVG/HTML/JS kesin reddedilir',()=>{
+  // Geçerli sentetik VP8X WebP: RIFF + WEBP + VP8X (10B, ALPH bayrağı, 800x600) + VP8L (4B)
+  const vp8xValid=new Uint8Array(30+12);
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)vp8xValid[o+i]=s.charCodeAt(i);};
+  const u32=(o,v)=>{vp8xValid[o]=v&255;vp8xValid[o+1]=(v>>8)&255;vp8xValid[o+2]=(v>>16)&255;vp8xValid[o+3]=(v>>>24)&255;};
+  const u24=(o,v)=>{vp8xValid[o]=v&255;vp8xValid[o+1]=(v>>8)&255;vp8xValid[o+2]=(v>>16)&255;};
+  w(0,'RIFF');u32(4,vp8xValid.length-8);w(8,'WEBP');w(12,'VP8X');u32(16,10);
+  vp8xValid[20]=0x10; // ALPH bayrağı (EXIF/XMP/ANIM yok)
+  u24(24,799);u24(27,599); // 800x600
+  w(30,'VP8L');u32(34,4);
+  assert.deepEqual(api.photo.webpSize(vp8xValid.buffer),{width:800,height:600});
+  assert.equal(api.photo.acceptPhoto('image/webp',vp8xValid.length,vp8xValid.buffer).ok,true);
+  // SVG ve HTML kesin reddedilir
+  const svg=new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  assert.equal(api.photo.acceptPhoto('image/svg+xml',svg.length,svg.buffer).ok,false);
+  assert.equal(api.photo.acceptPhoto('text/html',svg.length,svg.buffer).ok,false);
+  assert.equal(api.photo.acceptPhoto('image/webp',svg.length,svg.buffer).ok,false);
+});
+

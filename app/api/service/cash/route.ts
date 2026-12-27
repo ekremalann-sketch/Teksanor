@@ -10,8 +10,9 @@ import {partRequestId} from "@/lib/service-parts";
 import {paymentAmount,paymentMethod} from "@/lib/service-payments";
 import {cashRange,csvCell,METHOD_LABELS} from "@/lib/service-cash";
 
-// Gün sonu kasa: yalnız yönetici. Tahsilat, iade ve iptal hareketleri ile giderlerin yönteme ve kişiye göre özeti.
+// Gün sonu kasa: yönetici (okuma/yazma) ve finans/muhasebe (salt okunur görüntüleme). Tahsilat, iade ve iptal hareketleri ile giderlerin yönteme ve kişiye göre özeti.
 const MANAGERS=["owner","company_admin","ceo","manager"];
+const CASH_VIEWERS=[...MANAGERS,"finance"];
 const fail=(error:string,status=400)=>NextResponse.json({error},{status});
 type Row={kind:string;amount_cents:number;method:string;actor:string;created_at:string;order_number:string;title:string;reason:string};
 
@@ -24,7 +25,7 @@ async function handle(request:Request){
  try{
   await ensureServiceColumns();
   const access=await getMemberAccess(user,organization);
-  if(!MANAGERS.includes(access.profile))return fail("Kasa ekranını yönetici görüntüler.",403);
+  if(request.method==="POST"?!MANAGERS.includes(access.profile):!CASH_VIEWERS.includes(access.profile))return fail("Kasa ekranını yönetici veya finans ekibi görüntüler.",403);
   const db=getDb();const org=organization.id;
   if(request.method==="POST"){
    const b=await request.json() as Record<string,unknown>;

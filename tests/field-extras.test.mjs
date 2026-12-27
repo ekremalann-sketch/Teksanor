@@ -62,9 +62,12 @@ await test('planlama: yalnız yönetici; geçersiz tarih ve başka firma çalı�
 
 await test('e-fatura taslağı: tutarlar kuruş hassasiyetinde; XML geçerli ve kaçışlı; yetki ve aşama kuralları',async()=>{
   const {invoiceTotals,buildUblInvoice}=api.einvoice;
-  assert.deepEqual(invoiceTotals(100001,20,5000),{netCents:100001,vatCents:20000,grossCents:120001,prepaidCents:5000,payableCents:115001});
+  // Varsayılan KDV dahil hesap: 2.800 TL onaylı ve tahsil edilmiş işte mükerrer KDV çıkmaz, kalan 0 TL olur.
+  assert.deepEqual(invoiceTotals(280000,20,280000),{netCents:233333,vatCents:46667,grossCents:280000,prepaidCents:280000,payableCents:0});
+  // Açıkça KDV hariç mod seçildiğinde net tutar üzerine KDV eklenir.
+  assert.deepEqual(invoiceTotals(100001,20,5000,'exclusive'),{netCents:100001,vatCents:20000,grossCents:120001,prepaidCents:5000,payableCents:115001});
   assert.throws(()=>invoiceTotals(100,18,0),/KDV/);
-  const xml=buildUblInvoice({number:'SRV-1',issueDate:'2026-09-27',currency:'TRY',seller:{name:'A & B <Ltd>'},buyer:{name:'"Müşteri" & Ortakları'},lineDescription:'Bakım </cbc:Name><script>',netCents:250075,vatRate:20,paidCents:0});
+  const xml=buildUblInvoice({number:'SRV-1',issueDate:'2026-09-27',currency:'TRY',seller:{name:'A & B <Ltd>'},buyer:{name:'"Müşteri" & Ortakları'},lineDescription:'Bakım </cbc:Name><script>',netCents:250075,vatRate:20,paidCents:0,vatMode:'exclusive'});
   assert.match(xml,/A &amp; B &lt;Ltd&gt;/);assert.doesNotMatch(xml,/<script>/);
   assert.match(xml,/<cbc:PayableAmount currencyID="TRY">3000.90<\/cbc:PayableAmount>/);
   assert.match(xml,/Eksik bilgi: satıcı vergi numarası/);
@@ -75,8 +78,12 @@ await test('e-fatura taslağı: tutarlar kuruş hassasiyetinde; XML geçerli ve 
   sql.prepare("UPDATE service_jobs SET stage='accepted',paid_cents=20000 WHERE id=?").run(jobId);
   assert.equal((await get('tech',jobId)).status,403);assert.equal((await get('fin',jobId)).status,403,'servis modülü finansa kapalı');
   assert.equal((await get('boss',jobId,'&vat=18')).status,400);
+  // Varsayılan (KDV dahil): 1.000 TL teklif + 200 TL ödenen -> brüt 1.000 TL, kalan 800 TL
   const r=await get('boss',jobId);assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/xml/);
-  const body=await r.text();assert.match(body,/<cbc:TaxInclusiveAmount currencyID="TRY">1200.00</);assert.match(body,/<cbc:PayableAmount currencyID="TRY">1000.00</);
+  const body=await r.text();assert.match(body,/<cbc:TaxInclusiveAmount currencyID="TRY">1000.00</);assert.match(body,/<cbc:PayableAmount currencyID="TRY">800.00</);
+  // Açıkça KDV hariç istendiğinde: 1.000 TL net + %20 KDV = 1.200 TL brüt, kalan 1.000 TL
+  const rExcl=await get('boss',jobId,'&vatMode=exclusive');assert.equal(rExcl.status,200);
+  const bodyExcl=await rExcl.text();assert.match(bodyExcl,/<cbc:TaxInclusiveAmount currencyID="TRY">1200.00</);assert.match(bodyExcl,/<cbc:PayableAmount currencyID="TRY">1000.00</);
   assert.equal((await api.invoice.GET(req('rival',`/api/service/invoice?id=${jobId}`,'GET',undefined,'b'))).status,404);
 });
 

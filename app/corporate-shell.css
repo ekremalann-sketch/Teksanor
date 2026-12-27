@@ -152,18 +152,53 @@
 }
 
 .cs-sidebar-foot {
-  padding: var(--ui-space-3) var(--ui-space-4);
+  padding: var(--ui-space-3) var(--ui-space-3);
   border-top: 1px solid color-mix(in srgb, var(--ui-paper) 10%, transparent);
   font-size: var(--ui-font-label);
   color: color-mix(in srgb, var(--ui-paper) 64%, transparent);
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: var(--ui-space-2);
 }
 
-.cs-sidebar-foot svg {
+.cs-sidebar-status {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: 0 var(--ui-space-1);
+}
+
+.cs-sidebar-status svg {
   color: var(--ui-gold-on-dark);
   flex-shrink: 0;
+}
+
+.cs-sidebar-logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ui-paper) 20%, transparent);
+  background: color-mix(in srgb, var(--ui-paper) 8%, transparent);
+  color: var(--ui-paper);
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cs-sidebar-logout:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-paper) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ui-paper) 36%, transparent);
+}
+
+.cs-sidebar-logout:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .cs-main {
@@ -288,6 +323,37 @@
 .cs-switcher select:hover {
   border-color: var(--ui-action);
   background: var(--ui-paper);
+}
+
+.cs-topbar-link,
+.cs-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-paper);
+  color: var(--ui-text);
+  text-decoration: none;
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.cs-topbar-link:hover,
+.cs-logout-btn:hover:not(:disabled) {
+  border-color: var(--ui-action);
+  background: var(--ui-surface);
+  color: var(--ui-action);
+}
+
+.cs-logout-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .cs-subtabs {
@@ -458,6 +524,11 @@
 
 @media (max-width: 640px) {
   .cs-switcher {
+    display: none;
+  }
+
+  .cs-topbar-link span,
+  .cs-logout-btn span {
     display: none;
   }
 }

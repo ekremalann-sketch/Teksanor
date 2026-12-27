@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import {
+  formatPercentTr,
   hakedisStatusLabel,
   tevkifatLabel,
   type HakedisDetailBundle,
@@ -148,7 +149,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["Yüklenici Firma", sanitizeExcelCell(contract.contractor_name || branding.legal_name || "—"), "Sözleşme No", sanitizeExcelCell(contract.contract_no)],
     ["İşin Adı", sanitizeExcelCell(contract.title), "Sözleşme Tarihi", sanitizeExcelCell(contract.contract_date || "—")],
     ["Hak Ediş Dönemi", `${sanitizeExcelCell(report.period_start)} – ${sanitizeExcelCell(report.period_end)}`, "Durum", hakedisStatusLabel(report.status)],
-    ["Para Birimi", contract.currency, "Gerçekleşme Oranı", `%${totals.contractCompletionPct.toFixed(2)}`],
+    ["Para Birimi", contract.currency, "Gerçekleşme Oranı", formatPercentTr(totals.contractCompletionPct)],
     ["Adres", sanitizeExcelCell(branding.address || "—"), "IBAN", sanitizeExcelCell(formatIban(branding.iban) || "—")],
   ];
 
@@ -225,20 +226,21 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   const icmalHead = icmal.addRow(["Sıra", "İcmal Kalemi", "Oran / Bilgi", `Tutar (${contract.currency})`]);
   styleHeaderRow(icmalHead, brandArgb);
 
+  const neg = (cents: number) => (cents === 0 ? 0 : -cents / 100);
   const icmalLines: Array<[string, string, string, number, boolean]> = [
-    ["1", "Sözleşme Tutarı", "100,00%", contract.contract_amount_cents / 100, false],
+    ["1", "Sözleşme Tutarı", "%100,00", contract.contract_amount_cents / 100, false],
     ["2", "Önceki Hak Edişler Kümülatif Tutarı", "—", totals.prevCumulativeCents / 100, false],
     ["3", "Bu Dönem Yapılan İş Tutarı", "—", totals.currentGrossCents / 100, false],
-    ["4", "Toplam Kümülatif Yapılan İş Tutarı", `%${totals.contractCompletionPct.toFixed(2)}`, totals.cumulativeGrossCents / 100, true],
+    ["4", "Toplam Kümülatif Yapılan İş Tutarı", formatPercentTr(totals.contractCompletionPct), totals.cumulativeGrossCents / 100, true],
     ["5", "Fiyat Farkı", "—", totals.priceDiffCents / 100, false],
     ["6", "Bu Dönem Hak Ediş Toplamı (KDV Matrahı)", "—", totals.subtotalWithPriceDiffCents / 100, true],
     ["7", "Hesaplanan KDV", `%${totals.vatRate}`, totals.vatCents / 100, false],
-    ["8", "KDV Tevkifatı (İdarece Kesilen)", tevkifatLabel(totals.tevkifatNum), -totals.tevkifatCents / 100, false],
+    ["8", "KDV Tevkifatı (İdarece Kesilen)", tevkifatLabel(totals.tevkifatNum), neg(totals.tevkifatCents), false],
     ["9", "Ödenecek KDV (Yükleniciye)", "—", totals.payableVatCents / 100, false],
-    ["10", "Kesin Teminat / Nakit Kesinti", `%${(totals.retentionBps / 100).toFixed(2)}`, -totals.retentionCents / 100, false],
-    ["11", "Avans Mahsubu", "—", -totals.advanceDeductionCents / 100, false],
-    ["12", "Ceza / SGK / Diğer Kesintiler", "—", -totals.penaltyDeductionCents / 100, false],
-    ["13", "Toplam Kesintiler", "—", -totals.totalDeductionsCents / 100, true],
+    ["10", "Kesin Teminat / Nakit Kesinti", formatPercentTr(totals.retentionBps / 100), neg(totals.retentionCents), false],
+    ["11", "Avans Mahsubu", "—", neg(totals.advanceDeductionCents), false],
+    ["12", "Ceza / SGK / Diğer Kesintiler", "—", neg(totals.penaltyDeductionCents), false],
+    ["13", "Toplam Kesintiler", "—", neg(totals.totalDeductionsCents), true],
     ["14", "NET ÖDENECEK HAK EDİŞ TUTARI", contract.currency, totals.netPayableCents / 100, true],
   ];
 
@@ -429,7 +431,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
 
   const dedRows: Array<[string, string, number, boolean]> = [
     ["KDV Tevkifatı", tevkifatLabel(totals.tevkifatNum), totals.tevkifatCents / 100, false],
-    ["Teminat Kesintisi", `%${(totals.retentionBps / 100).toFixed(2)}`, totals.retentionCents / 100, false],
+    ["Teminat Kesintisi", formatPercentTr(totals.retentionBps / 100), totals.retentionCents / 100, false],
     ["Avans Mahsubu", "Sözleşme avans düşümü", totals.advanceDeductionCents / 100, false],
     ["Ceza / SGK / Diğer Kesintiler", sanitizeExcelCell(report.notes || "—"), totals.penaltyDeductionCents / 100, false],
     ["TOPLAM KESİNTİ (Tevkifat Hariç)", "Net ödemeden düşülen", totals.totalDeductionsCents / 100, true],

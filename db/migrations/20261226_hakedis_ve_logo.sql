@@ -1,13 +1,10 @@
 -- Kurumsal logo, antet/banka alanları ve resmi Hak Ediş (Progress Payment) tabloları.
--- Mevcut migrasyonları değiştirmeden yalnızca yeni kolonlar ve tablolar eklenir.
-
-ALTER TABLE organization_profiles ADD COLUMN logo_data_url TEXT;
-ALTER TABLE organization_profiles ADD COLUMN logo_mime TEXT;
-ALTER TABLE organization_profiles ADD COLUMN brand_color TEXT;
-ALTER TABLE organization_profiles ADD COLUMN signatory_name TEXT;
-ALTER TABLE organization_profiles ADD COLUMN signatory_title TEXT;
-ALTER TABLE organization_profiles ADD COLUMN bank_name TEXT;
-ALTER TABLE organization_profiles ADD COLUMN iban TEXT;
+-- Mevcut migrasyonları değiştirmeden yalnızca yeni tablolar ve indeksler eklenir.
+-- Not: SQLite/D1 "ALTER TABLE ... ADD COLUMN IF NOT EXISTS" desteklemediğinden
+-- organization_profiles tablosundaki kurumsal logo/antet/IBAN kolonları (logo_data_url,
+-- logo_mime, brand_color, signatory_name, signatory_title, bank_name, iban) çalışma
+-- zamanında lib/db.ts -> ensureHakedisAndBranding() içinde PRAGMA table_info ile
+-- yinelenebilir (idempotent) olarak eklenir. Bu SQL dosyası güvenle tekrar çalıştırılabilir.
 
 CREATE TABLE IF NOT EXISTS hakedis_contracts (
   id TEXT PRIMARY KEY,

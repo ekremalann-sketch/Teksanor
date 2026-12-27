@@ -8,6 +8,8 @@ import {
   assertTevkifatNum,
   assertVatRate,
   calculateHakedis,
+  findQuantityOverruns,
+  formatPercentTr,
   getPriorApprovedQuantities,
   loadHakedisReportBundle,
   type HakedisBoqItem,
@@ -118,6 +120,46 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
       if (report.status !== "taslak") {
         throw new HakedisValidationError("Yalnızca taslak durumundaki hak ediş onaya gönderilebilir.", 409);
       }
+      const measRows = (
+        await db
+          .prepare(
+            `SELECT m.boq_item_id, m.cumulative_qty_milli, b.poz_no, b.description, b.contract_qty_milli
+             FROM hakedis_measurements m
+             JOIN hakedis_boq_items b ON b.id = m.boq_item_id AND b.organization_id = m.organization_id
+             WHERE m.organization_id = ? AND m.report_id = ?`,
+          )
+          .bind(orgId, id)
+          .all<{
+            boq_item_id: string;
+            cumulative_qty_milli: number;
+            poz_no: string;
+            description: string;
+            contract_qty_milli: number;
+          }>()
+      ).results;
+      const submitOverruns = findQuantityOverruns(
+        measRows.map((row) => ({
+          boqItemId: row.boq_item_id,
+          pozNo: row.poz_no,
+          description: row.description,
+          contractQtyMilli: Number(row.contract_qty_milli),
+          cumulativeQtyMilli: Number(row.cumulative_qty_milli),
+        })),
+      );
+      const overrunApproved = body.overrunApproved === true;
+      const overrunReason = cleanStr(body.overrunReason ?? body.overrun_reason, 500);
+      if (submitOverruns.length > 0 && (!overrunApproved || overrunReason.length < 10)) {
+        throw new HakedisValidationError(
+          "Sözleşme miktarı aşımı tespit edildi. Onaya göndermek için aşım onayı ve en az 10 karakterlik gerekçe zorunludur.",
+          409,
+          "CONTRACT_QTY_OVERRUN",
+          submitOverruns,
+        );
+      }
+      const submitSummary =
+        submitOverruns.length > 0
+          ? `Hak ediş #${report.hakedis_no} sözleşme miktarı aşımı onayıyla onaya gönderildi (${submitOverruns.map((o) => `${o.pozNo}: ${formatPercentTr(o.overrunPct)}`).join(", ")}). Gerekçe: ${overrunReason}`
+          : `Hak ediş #${report.hakedis_no} onaya gönderildi.`;
       await db.batch([
         db
           .prepare(
@@ -131,7 +173,7 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
           "submit",
           "hakedis_report",
           id,
-          `Hak ediş #${report.hakedis_no} onaya gönderildi.`,
+          submitSummary,
           orgId,
           true,
         ),
@@ -319,6 +361,35 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
       tevkifatNum,
     });
 
+    const boqById = new Map(boqItems.map((item) => [item.id, item]));
+    const saveOverruns = findQuantityOverruns(
+      calc.lines.map((line) => {
+        const boq = boqById.get(line.boqItemId);
+        return {
+          boqItemId: line.boqItemId,
+          pozNo: boq?.poz_no ?? line.boqItemId,
+          description: boq?.description ?? "",
+          contractQtyMilli: Number(boq?.contract_qty_milli ?? 0),
+          cumulativeQtyMilli: line.cumulativeQtyMilli,
+        };
+      }),
+    );
+    const overrunApproved = body.overrunApproved === true;
+    const overrunReason = cleanStr(body.overrunReason ?? body.overrun_reason, 500);
+    if (saveOverruns.length > 0 && (!overrunApproved || overrunReason.length < 10)) {
+      throw new HakedisValidationError(
+        "Sözleşme miktarı aşımı tespit edildi. Kaydetmek için aşım onayı ve en az 10 karakterlik gerekçe zorunludur.",
+        409,
+        "CONTRACT_QTY_OVERRUN",
+        saveOverruns,
+      );
+    }
+
+    const updateAuditSummary =
+      saveOverruns.length > 0
+        ? `Hak ediş #${report.hakedis_no} sözleşme miktarı aşımı onayıyla güncellendi (${saveOverruns.map((o) => `${o.pozNo}: ${formatPercentTr(o.overrunPct)}`).join(", ")}). Gerekçe: ${overrunReason}`
+        : `Hak ediş #${report.hakedis_no} metraj ve kesinti değerleri güncellendi.`;
+
     const statements = [
       db
         .prepare(
@@ -380,8 +451,9 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
         "update",
         "hakedis_report",
         id,
-        `Hak ediş #${report.hakedis_no} metraj ve kesinti değerleri güncellendi.`,
+        updateAuditSummary,
         orgId,
+        saveOverruns.length > 0,
       ),
     ];
 
@@ -390,7 +462,14 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
     return NextResponse.json({ ok: true, ...updated }, { headers: noStore });
   } catch (error) {
     if (error instanceof HakedisValidationError) {
-      return NextResponse.json({ error: error.message }, { status: error.status, headers: noStore });
+      return NextResponse.json(
+        {
+          error: error.message,
+          ...(error.code ? { code: error.code } : {}),
+          ...(error.details ? { overruns: error.details } : {}),
+        },
+        { status: error.status, headers: noStore },
+      );
     }
     return NextResponse.json({ error: "Hak ediş güncellenemedi." }, { status: 500, headers: noStore });
   }

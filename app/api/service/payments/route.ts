@@ -9,9 +9,10 @@ import {recordRead} from "@/lib/read-audit";
 import {partRequestId} from "@/lib/service-parts";
 import {paymentAmount,paymentMethod,PAYMENT_STAGES} from "@/lib/service-payments";
 
-// Servis tahsilat hareketleri. Yalnız yönetici; tutar ve kurallar sunucuda uygulanır.
+// Servis tahsilat hareketleri. Yönetici (okuma/yazma) ve finans/muhasebe (salt okunur görüntüleme); tutar ve kurallar sunucuda uygulanır.
 const txt=(v:unknown,max=200)=>String(v??"").trim().slice(0,max);
 const MANAGERS=["owner","company_admin","ceo","manager"];
+const PAYMENT_VIEWERS=[...MANAGERS,"finance"];
 const fail=(error:string,status=400)=>NextResponse.json({error},{status});
 
 export async function GET(request:Request){return handle(request);}
@@ -24,7 +25,7 @@ async function handle(request:Request){
  try{
   await ensureServiceColumns();
   const access=await getMemberAccess(user,organization);const db=getDb();const org=organization.id;
-  if(!MANAGERS.includes(access.profile))return fail("Tahsilat kayıtlarını yönetici yönetir.",403);
+  if(request.method==="POST"?!MANAGERS.includes(access.profile):!PAYMENT_VIEWERS.includes(access.profile))return fail("Tahsilat kayıtlarını yönetici veya finans ekibi görüntüler.",403);
 
   if(request.method==="GET"){
    const jobId=txt(new URL(request.url).searchParams.get("jobId"),100);

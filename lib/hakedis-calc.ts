@@ -20,10 +20,40 @@ export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
 export class HakedisValidationError extends Error {
   readonly status: number;
-  constructor(message: string, status = 400) {
+  readonly code?: string;
+  readonly details?: unknown;
+  constructor(message: string, status = 400, code?: string, details?: unknown) {
     super(message);
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
+}
+
+export type OverrunItem = {
+  boqItemId: string;
+  pozNo: string;
+  description: string;
+  contractQtyMilli: number;
+  cumulativeQtyMilli: number;
+  overrunPct: number;
+};
+
+export function findQuantityOverruns(
+  items: Array<{
+    boqItemId: string;
+    pozNo: string;
+    description: string;
+    contractQtyMilli: number;
+    cumulativeQtyMilli: number;
+  }>,
+): OverrunItem[] {
+  return items
+    .filter((item) => item.contractQtyMilli > 0 && item.cumulativeQtyMilli > item.contractQtyMilli)
+    .map((item) => ({
+      ...item,
+      overrunPct: Math.round((item.cumulativeQtyMilli * 10000) / item.contractQtyMilli) / 100,
+    }));
 }
 
 export type OrganizationBrandingInfo = {
@@ -316,7 +346,8 @@ export function calculateHakedis(input: HakedisCalculationInput): HakedisCalcula
 }
 
 export function formatCents(cents: number, currency: string = "TRY"): string {
-  const value = cents / 100;
+  const normalized = Object.is(cents, -0) || cents === 0 ? 0 : cents;
+  const value = normalized / 100;
   try {
     return value.toLocaleString("tr-TR", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
   } catch {
@@ -324,8 +355,20 @@ export function formatCents(cents: number, currency: string = "TRY"): string {
   }
 }
 
+export function formatDeductionCents(cents: number, currency: string = "TRY"): string {
+  const abs = Math.abs(cents);
+  if (abs === 0) return formatCents(0, currency);
+  return `-${formatCents(abs, currency)}`;
+}
+
+export function formatPercentTr(pct: number): string {
+  const normalized = Object.is(pct, -0) || pct === 0 ? 0 : pct;
+  return `%${normalized.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 export function formatMilli(milli: number): string {
-  const value = milli / 1000;
+  const normalized = Object.is(milli, -0) || milli === 0 ? 0 : milli;
+  const value = normalized / 1000;
   return value.toLocaleString("tr-TR", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
 }
 

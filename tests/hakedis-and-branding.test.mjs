@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import ExcelJS from "exceljs";
 import { createHarness } from "./helpers/harness.mjs";
 
@@ -319,6 +320,21 @@ test("5. Kurumsal logo güvenliği (PNG kabul, SVG/XSS 400, >512KB 413, RBAC 403
   );
   assert.equal(badIban.status, 400);
 
+  // IBAN change without mandatory confirmation note (>= 10 chars) -> 400
+  const missingNoteIban = await api.orgRoute.POST(
+    req(
+      "prep_a",
+      "/api/organization",
+      "POST",
+      {
+        legalName: "Teksanor Mühendislik A.Ş.",
+        iban: "TR33 0006 1005 1978 6457 8413 26",
+      },
+      "org_a",
+    ),
+  );
+  assert.equal(missingNoteIban.status, 400);
+
   const goodProfile = await api.orgRoute.POST(
     req(
       "prep_a",
@@ -333,11 +349,18 @@ test("5. Kurumsal logo güvenliği (PNG kabul, SVG/XSS 400, >512KB 413, RBAC 403
         signatoryTitle: "Genel Müdür",
         bankName: "T.C. Ziraat Bankası",
         iban: "TR33 0006 1005 1978 6457 8413 26",
+        ibanConfirmationNote: "Mali işler müdürü telefon teyidi ile doğrulandı.",
       },
       "org_a",
     ),
   );
   assert.equal(goodProfile.status, 200);
+
+  const ibanAudit = sql
+    .prepare("SELECT details FROM audit_logs WHERE organization_id = ? AND entity_type = 'organization_profile' AND action = 'update' ORDER BY rowid DESC LIMIT 1")
+    .get("org_a");
+  assert.ok(ibanAudit && String(ibanAudit.details).includes("TR33****1326"), "IBAN değişikliği maskeli olarak denetim kaydına yazılmalı");
+  assert.ok(!String(ibanAudit.details).includes("TR330006100519786457841326"), "Tam IBAN denetim metnine açık yazılmamalı");
 
   // Verify logo preserved after profile update
   const getBranding = await api.logoRoute.GET(req("prep_a", "/api/organization/logo", "GET", undefined, "org_a"));
@@ -394,3 +417,102 @@ test("6. Resmi 5 sekmeli Excel (.xlsx) çıktısı ve formül enjeksiyonu koruma
   const afterDel = await delLogo.json();
   assert.equal(afterDel.branding.logo_data_url, null);
 });
+
+test("7. Sözleşme miktarı aşım koruması (CONTRACT_QTY_OVERRUN 409) ve aşım onayı denetim kaydı", async () => {
+  // prev = 30.000 milli (30 m2), contract = 100.000 milli (100 m2) -> current = 81.650 milli => cumulative 111.65%
+  const blockedSave = await api.hakedisIdRoute.PATCH(
+    req(
+      "prep_a",
+      `/api/hakedis/${report2Id}`,
+      "PATCH",
+      {
+        action: "update",
+        measurements: [{ boqItemId, currentQtyMilli: 81_650, note: "Ek imalat" }],
+      },
+      "org_a",
+    ),
+    ctx(report2Id),
+  );
+  assert.equal(blockedSave.status, 409);
+  const blockedBody = await blockedSave.json();
+  assert.equal(blockedBody.code, "CONTRACT_QTY_OVERRUN");
+  assert.equal(blockedBody.overruns[0].overrunPct, 111.65);
+
+  // Short reason still rejected -> 409
+  const shortReasonSave = await api.hakedisIdRoute.PATCH(
+    req(
+      "prep_a",
+      `/api/hakedis/${report2Id}`,
+      "PATCH",
+      {
+        action: "update",
+        overrunApproved: true,
+        overrunReason: "kısa",
+        measurements: [{ boqItemId, currentQtyMilli: 81_650 }],
+      },
+      "org_a",
+    ),
+    ctx(report2Id),
+  );
+  assert.equal(shortReasonSave.status, 409);
+
+  // Explicit overrunApproved + >=10 char reason succeeds and writes audit_logs
+  const approvedSave = await api.hakedisIdRoute.PATCH(
+    req(
+      "prep_a",
+      `/api/hakedis/${report2Id}`,
+      "PATCH",
+      {
+        action: "update",
+        overrunApproved: true,
+        overrunReason: "İşveren revize proje iş artışı tutanağı ile onaylandı.",
+        measurements: [{ boqItemId, currentQtyMilli: 81_650 }],
+      },
+      "org_a",
+    ),
+    ctx(report2Id),
+  );
+  assert.equal(approvedSave.status, 200);
+
+  // Submitting overrun report without explicit approval -> 409
+  const blockedSubmit = await api.hakedisIdRoute.PATCH(
+    req("prep_a", `/api/hakedis/${report2Id}`, "PATCH", { action: "submit" }, "org_a"),
+    ctx(report2Id),
+  );
+  assert.equal(blockedSubmit.status, 409);
+  assert.equal((await blockedSubmit.json()).code, "CONTRACT_QTY_OVERRUN");
+
+  // Submitting with overrunApproved + valid reason -> 200 & audited
+  const approvedSubmit = await api.hakedisIdRoute.PATCH(
+    req(
+      "prep_a",
+      `/api/hakedis/${report2Id}`,
+      "PATCH",
+      {
+        action: "submit",
+        overrunApproved: true,
+        overrunReason: "İşveren ek keşif onayı ile onaya gönderildi.",
+      },
+      "org_a",
+    ),
+    ctx(report2Id),
+  );
+  assert.equal(approvedSubmit.status, 200);
+  const submitAudit = sql
+    .prepare("SELECT details FROM audit_logs WHERE organization_id = ? AND entity_id = ? AND action = 'submit' ORDER BY rowid DESC LIMIT 1")
+    .get("org_a", report2Id);
+  assert.ok(submitAudit && String(submitAudit.details).includes("%111,65"), "Aşım onayı denetim kaydında Türkçe yüzde ile yer almalı");
+});
+
+test("8. Hak ediş biçimlendirme (-0, Türkçe yüzde virgülü) ve yinelenebilir migrasyon SQL güvenliği", () => {
+  assert.ok(!api.hakedisLib.formatCents(-0, "TRY").startsWith("-"), "-0 asla eksi işaretiyle biçimlenmemeli");
+  assert.ok(!api.hakedisLib.formatDeductionCents(0, "TRY").startsWith("-"), "0 kesinti -₺0,00 olarak yazılmamalı");
+  assert.ok(api.hakedisLib.formatDeductionCents(500, "TRY").startsWith("-"));
+  assert.equal(api.hakedisLib.formatPercentTr(46.47), "%46,47");
+
+  // 20261226_hakedis_ve_logo.sql mevcut şema üzerinde tekrar çalıştırıldığında hata vermemeli
+  const migrationSql = readFileSync(new URL("../db/migrations/20261226_hakedis_ve_logo.sql", import.meta.url), "utf8");
+  sql.exec(migrationSql);
+  sql.exec(migrationSql);
+});
+

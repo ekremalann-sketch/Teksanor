@@ -4,23 +4,34 @@
 // Tutarlar kuruş (tamsayı) ile hesaplanır; kayan nokta yuvarlama hatası olmaz.
 
 export const VAT_RATES = [0, 1, 10, 20] as const;
+export type VatMode = "inclusive" | "exclusive";
 export type InvoiceInput = {
   number: string; issueDate: string; currency: "TRY" | "EUR";
   seller: { name: string; legalName?: string | null; taxNumber?: string | null; taxOffice?: string | null; address?: string | null; email?: string | null };
   buyer: { name: string; address?: string | null };
-  lineDescription: string; netCents: number; vatRate: number; paidCents: number; orderReference?: string;
+  lineDescription: string; netCents: number; vatRate: number; paidCents: number; orderReference?: string; vatMode?: VatMode;
 };
 
 const esc = (v: unknown) => String(v ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 const amount = (cents: number) => `${cents < 0 ? "-" : ""}${Math.floor(Math.abs(cents) / 100)}.${String(Math.abs(cents) % 100).padStart(2, "0")}`;
 
-export function invoiceTotals(netCents: number, vatRate: number, paidCents: number) {
-  if (!Number.isInteger(netCents) || netCents < 0) throw new Error("Fatura tutarı geçersiz.");
+export function invoiceTotals(amountCents: number, vatRate: number, paidCents: number, vatMode: VatMode = "inclusive") {
+  if (!Number.isInteger(amountCents) || amountCents < 0) throw new Error("Fatura tutarı geçersiz.");
   if (!(VAT_RATES as readonly number[]).includes(vatRate)) throw new Error("KDV oranı 0, 1, 10 veya 20 olmalı.");
-  const vatCents = Math.round((netCents * vatRate) / 100);
-  const grossCents = netCents + vatCents;
+  let netCents: number;
+  let vatCents: number;
+  let grossCents: number;
+  if (vatMode === "exclusive") {
+    netCents = amountCents;
+    vatCents = Math.round((netCents * vatRate) / 100);
+    grossCents = netCents + vatCents;
+  } else {
+    grossCents = amountCents;
+    netCents = Math.round((grossCents * 100) / (100 + vatRate));
+    vatCents = grossCents - netCents;
+  }
   const prepaid = Math.min(Math.max(0, paidCents), grossCents);
-  return { netCents, vatCents, grossCents, prepaidCents: prepaid, payableCents: grossCents - prepaid };
+  return { netCents, vatCents, grossCents, prepaidCents: prepaid, payableCents: Math.max(0, grossCents - prepaid) };
 }
 
 export function missingForCompliance(input: InvoiceInput) {
@@ -32,7 +43,7 @@ export function missingForCompliance(input: InvoiceInput) {
 }
 
 export function buildUblInvoice(input: InvoiceInput) {
-  const t = invoiceTotals(input.netCents, input.vatRate, input.paidCents);
+  const t = invoiceTotals(input.netCents, input.vatRate, input.paidCents, input.vatMode ?? "inclusive");
   const c = esc(input.currency);
   const missing = missingForCompliance(input);
   const sellerName = input.seller.legalName || input.seller.name;

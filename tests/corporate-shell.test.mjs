@@ -31,9 +31,12 @@ test("CorporateShell tüm modül gruplarını, organizationId korumasını ve Es
     "/servis/akis",
     "/kullanicilar",
     "/veri-yonetimi",
+    "/hesap-guvenligi",
   ]) {
     assert.ok(src.includes(`"${href}"`), `Eksik modül bağlantısı: ${href}`);
   }
+  assert.match(src, /signOut\("\/giris"\)/);
+  assert.match(src, /Çıkış Yap/);
   assert.match(src, /organizationId/);
   assert.match(src, /Escape/);
 });

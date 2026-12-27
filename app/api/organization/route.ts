@@ -42,10 +42,34 @@ export async function POST(request: Request) {
   const signatoryName = clean(body.signatoryName, 140);
   const signatoryTitle = clean(body.signatoryTitle, 140);
   const bankName = clean(body.bankName, 140);
+  const ibanConfirmationNote = clean(body.ibanConfirmationNote, 300);
 
   await ensureSchema();
-  await getDb().batch([
-    getDb().prepare(`INSERT INTO organization_profiles
+  const db = getDb();
+  const existingProfile = await db
+    .prepare("SELECT iban FROM organization_profiles WHERE organization_id = ?")
+    .bind(context.organization.id)
+    .first<{ iban: string | null }>();
+  const previousIban = existingProfile?.iban ? normalizeIban(existingProfile.iban) : null;
+  const ibanChanged = Boolean(iban && iban !== previousIban);
+  if (ibanChanged && (!ibanConfirmationNote || ibanConfirmationNote.length < 10)) {
+    return NextResponse.json(
+      { error: "IBAN değişikliği için en az 10 karakterlik doğrulama notu (ör. yetkili telefon teyidi) zorunludur." },
+      { status: 400 },
+    );
+  }
+
+  const maskIban = (value: string | null) => {
+    if (!value) return "yok";
+    if (value.length <= 10) return `${value.slice(0, 4)}****`;
+    return `${value.slice(0, 4)}****${value.slice(-4)}`;
+  };
+  const auditDetail = ibanChanged
+    ? `Firma profil ve IBAN bilgileri güncellendi (önceki: ${maskIban(previousIban)}, yeni: ${maskIban(iban)}, teyit: ${ibanConfirmationNote}).`
+    : "Firma profil bilgileri güncellendi.";
+
+  await db.batch([
+    db.prepare(`INSERT INTO organization_profiles
     (organization_id, legal_name, tax_office, tax_number, mersis_number, trade_registry_number, sector, phone, email, website, address, about,
      brand_color, signatory_name, signatory_title, bank_name, iban, updated_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -58,7 +82,7 @@ export async function POST(request: Request) {
       signatory_title = excluded.signatory_title, bank_name = excluded.bank_name, iban = excluded.iban,
       updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`)
       .bind(context.organization.id, ...values, brandColor, signatoryName, signatoryTitle, bankName, iban, user.id),
-    auditStatement(user.id, "update", "organization_profile", context.organization.id, "Firma profil bilgileri güncellendi.", context.organization.id, true),
+    auditStatement(user.id, "update", "organization_profile", context.organization.id, auditDetail, context.organization.id, true),
   ]);
   return NextResponse.json({ ok: true });
 }

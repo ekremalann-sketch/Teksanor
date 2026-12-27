@@ -20,6 +20,7 @@ export async function GET(request:Request){
  if(!job)return NextResponse.json({error:"Servis kaydı bulunamadı."},{status:404});
  if(!["accepted","collected"].includes(String(job.stage)))return NextResponse.json({error:"Fatura taslağı müşteri işi onayladıktan sonra hazırlanır."},{status:409});
  const vat=Number(url.searchParams.get("vat")??20);
+ const vatMode=url.searchParams.get("vatMode")==="exclusive"?"exclusive":"inclusive";
  const profile=await getDb().prepare("SELECT legal_name,tax_number,tax_office,address,email FROM organization_profiles WHERE organization_id=?").bind(organization.id).first<Record<string,string|null>>();
  try{
   const xml=buildUblInvoice({
@@ -27,7 +28,7 @@ export async function GET(request:Request){
   currency:"TRY",
    seller:{name:organization.name,legalName:profile?.legal_name,taxNumber:profile?.tax_number,taxOffice:profile?.tax_office,address:profile?.address,email:profile?.email},
    buyer:{name:String(job.customer_name||"Müşteri"),address:String(job.location||"")||null},
-   lineDescription:`Servis hizmeti: ${job.title}`,netCents:Number(job.quote_cents),vatRate:vat,paidCents:Number(job.paid_cents),orderReference:String(job.order_number),
+   lineDescription:`Servis hizmeti: ${job.title}`,netCents:Number(job.quote_cents),vatRate:vat,paidCents:Number(job.paid_cents),orderReference:String(job.order_number),vatMode,
   });
   await addAudit(user.id,"export","einvoice_draft",String(job.id),`E-fatura taslağı indirildi (KDV %${vat}).`,organization.id);
   return new Response(xml,{headers:{"Content-Type":"application/xml; charset=utf-8","Content-Disposition":`attachment; filename="${String(job.order_number).replace(/[^A-Za-z0-9_-]/g,"")}-efatura-taslak.xml"`,"Cache-Control":"private, no-store"}});

@@ -7,7 +7,9 @@ import {
   CalendarRange,
   ClipboardCheck,
   FileSpreadsheet,
+  KeyRound,
   LayoutDashboard,
+  LogOut,
   Menu,
   Package,
   ShieldCheck,
@@ -18,6 +20,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { signOut } from "@/lib/org-client";
 
 export type CorporateShellTab = {
   href: string;
@@ -70,6 +73,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/kullanicilar", label: "Kullanıcılar & Yetki", icon: Users },
       { href: "/veri-yonetimi", label: "Veri Yönetimi / KVKK", icon: ShieldCheck },
+      { href: "/hesap-guvenligi", label: "Hesap Güvenliği", icon: KeyRound },
     ],
   },
 ];
@@ -102,6 +106,7 @@ export default function CorporateShell({
 }: CorporateShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [orgQuery, setOrgQuery] = useState("");
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     try {
@@ -133,6 +138,12 @@ export default function CorporateShell({
   function handleQuickSwitch(nextHref: string) {
     if (!nextHref || nextHref === activeHref) return;
     window.location.assign(withOrganizationQuery(nextHref, orgQuery));
+  }
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    await signOut("/giris");
   }
 
   return (
@@ -179,8 +190,19 @@ export default function CorporateShell({
         </nav>
 
         <div className="cs-sidebar-foot">
-          <ShieldCheck size={16} aria-hidden="true" />
-          <span>Kurumsal Oturum Korumalı</span>
+          <div className="cs-sidebar-status">
+            <ShieldCheck size={16} aria-hidden="true" />
+            <span>Kurumsal Oturum Korumalı</span>
+          </div>
+          <button
+            type="button"
+            className="cs-sidebar-logout"
+            disabled={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            <LogOut size={16} aria-hidden="true" />
+            <span>{loggingOut ? "Çıkış yapılıyor..." : "Çıkış Yap"}</span>
+          </button>
         </div>
       </aside>
 
@@ -233,6 +255,26 @@ export default function CorporateShell({
                 ))}
               </select>
             </label>
+            <Link
+              href={withOrganizationQuery("/hesap-guvenligi", orgQuery)}
+              className="cs-topbar-link"
+              aria-label="Hesap Güvenliği"
+              title="Hesap Güvenliği"
+            >
+              <KeyRound size={16} aria-hidden="true" />
+              <span>Hesap Güvenliği</span>
+            </Link>
+            <button
+              type="button"
+              className="cs-logout-btn"
+              disabled={loggingOut}
+              onClick={() => void handleLogout()}
+              aria-label="Çıkış Yap"
+              title="Çıkış Yap"
+            >
+              <LogOut size={16} aria-hidden="true" />
+              <span>{loggingOut ? "Çıkış..." : "Çıkış Yap"}</span>
+            </button>
           </div>
         </header>
 

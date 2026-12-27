@@ -459,6 +459,43 @@
   border-radius: 7px;
 }
 
+.hk-overrun-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: hsl(42 95% 95%);
+  border: 1px solid hsl(38 80% 72%);
+  color: var(--ui-text);
+  font-size: var(--ui-font-small);
+}
+
+.hk-overrun-box strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-gold-on-light);
+}
+
+.hk-overrun-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hk-overrun-reason {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 7px;
+  background: var(--ui-paper);
+  color: var(--ui-text);
+  font-size: var(--ui-font-small);
+}
+
 /* Official A4 Print Document */
 .hk-print-sheet {
   background: var(--ui-paper);
@@ -561,12 +598,20 @@
   padding-bottom: 6px;
 }
 
-.hk-sig-col strong {
-  font-size: var(--ui-font-small);
+.hk-sig-person {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin-top: 8px;
 }
 
+.hk-sig-col strong {
+  display: block;
+  font-size: var(--ui-font-small);
+}
+
 .hk-sig-col small {
+  display: block;
   font-size: var(--ui-font-label);
   color: var(--ui-muted);
 }

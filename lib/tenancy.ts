@@ -1,4 +1,4 @@
-import { AccessDeniedError, requireModuleAccess, type ModuleId } from "./access";
+import { AccessDeniedError, canView, getMemberAccess, requireModuleAccess, type ModuleId } from "./access";
 import type { AppUser } from "./auth";
 import { createId, ensureSchema, getDb } from "./db";
 import { mfaEnrollmentEnforced, viewAsRequiresMfa } from "./mfa";
@@ -69,7 +69,10 @@ export async function requireOrganization(request: Request, user: AppUser) {
     throw new AccessDeniedError("İki aşamalı doğrulamayı hesap güvenliği ekranında kurmalısınız.");
   }
   // Enforce server-side module permissions on every organization-scoped API.
-  const segment = new URL(request.url).pathname.split("/")[2];
+  const pathParts = new URL(request.url).pathname.split("/");
+  const segment = pathParts[2];
+  const subSegment = pathParts[3];
+  const isRead = ["GET", "HEAD"].includes(request.method);
   const modules: Record<string, ModuleId> = {
     payments: "payments", expenses: "expenses", treasury: "treasury", projects: "projects",
     tasks: "tasks", "work-orders": "work-orders", assets: "assets", "asset-types": "assets", maintenance: "maintenance",
@@ -77,8 +80,14 @@ export async function requireOrganization(request: Request, user: AppUser) {
     risks: "risks", automations: "automations", agents: "agents", uploads: "files", users: "users",
     organization: "company", service: "work-orders", hakedis: "payments",
   };
-  if (modules[segment]) await requireModuleAccess(user, organization, modules[segment],
-    ["GET", "HEAD"].includes(request.method) ? "view" : "edit");
+  if (segment === "service" && isRead && (subSegment === "cash" || subSegment === "payments")) {
+    const access = await getMemberAccess(user, organization);
+    if (!canView(access, "work-orders") && !canView(access, "payments")) {
+      throw new AccessDeniedError("Bu bölüm için görev yetkiniz bulunmuyor.");
+    }
+  } else if (modules[segment]) {
+    await requireModuleAccess(user, organization, modules[segment], isRead ? "view" : "edit");
+  }
   if (segment === "notifications" && request.method === "POST" && !canManageOrganization(user, organization)) {
     throw new AccessDeniedError("Bildirim oluşturmak için firma yöneticisi yetkisi gerekir.");
   }

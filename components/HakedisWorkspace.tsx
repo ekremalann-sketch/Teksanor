@@ -21,9 +21,12 @@ import {
   ALLOWED_UNITS,
   ALLOWED_VAT_RATES,
   calculateHakedis,
+  findQuantityOverruns,
   formatCents,
+  formatDeductionCents,
   formatIbanDisplay as formatIban,
   formatMilli,
+  formatPercentTr,
   hakedisStatusLabel,
   tevkifatLabel,
   type HakedisBoqItem,
@@ -86,6 +89,8 @@ export default function HakedisWorkspace() {
   const [draftAdvance, setDraftAdvance] = useState("0");
   const [draftPenalty, setDraftPenalty] = useState("0");
   const [draftNotes, setDraftNotes] = useState("");
+  const [overrunApproved, setOverrunApproved] = useState(false);
+  const [overrunReason, setOverrunReason] = useState("");
 
   async function apiFetch(path: string, init?: RequestInit) {
     const orgId = data?.organization.id || storedOrganization();
@@ -149,6 +154,8 @@ export default function HakedisWorkspace() {
       setDraftAdvance(String(Number(json.report.advance_deduction_cents) / 100));
       setDraftPenalty(String(Number(json.report.penalty_deduction_cents) / 100));
       setDraftNotes(json.report.notes ?? "");
+      setOverrunApproved(false);
+      setOverrunReason("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Hak ediş detayı yüklenemedi.");
     }
@@ -200,6 +207,19 @@ export default function HakedisWorkspace() {
       return detail.totals;
     }
   }, [detail, draftLines, draftVat, draftTevkifat, draftRetentionPct, draftPriceDiff, draftAdvance, draftPenalty]);
+
+  const liveOverruns = useMemo(() => {
+    if (!detail || !liveTotals) return [];
+    return findQuantityOverruns(
+      detail.measurements.map((m, idx) => ({
+        boqItemId: m.boq_item_id,
+        pozNo: m.poz_no,
+        description: m.description,
+        contractQtyMilli: Number(m.contract_qty_milli),
+        cumulativeQtyMilli: liveTotals.lines[idx]?.cumulativeQtyMilli ?? Number(m.cumulative_qty_milli),
+      })),
+    );
+  }, [detail, liveTotals]);
 
   async function handleCreateContract(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -324,6 +344,8 @@ export default function HakedisWorkspace() {
           advanceDeductionCents: Math.max(0, toCents(draftAdvance)),
           penaltyDeductionCents: Math.max(0, toCents(draftPenalty)),
           notes: draftNotes,
+          overrunApproved: liveOverruns.length > 0 ? overrunApproved : undefined,
+          overrunReason: liveOverruns.length > 0 ? overrunReason.trim() : undefined,
           measurements: detail.measurements.map((m) => ({
             boqItemId: m.boq_item_id,
             currentQtyMilli: toMilli(draftLines[m.boq_item_id]?.qty ?? "0"),
@@ -358,6 +380,8 @@ export default function HakedisWorkspace() {
         body: JSON.stringify({
           action,
           decisionNote: action === "reject" ? rejectNote.trim() : undefined,
+          overrunApproved: action === "submit" && liveOverruns.length > 0 ? overrunApproved : undefined,
+          overrunReason: action === "submit" && liveOverruns.length > 0 ? overrunReason.trim() : undefined,
         }),
       });
       const json = (await res.json()) as { error?: string };
@@ -674,7 +698,7 @@ export default function HakedisWorkspace() {
                   <section className="hk-kpi-grid hk-no-print">
                     <div className="hk-kpi">
                       <span>Kümülatif Gerçekleşme</span>
-                      <strong>%{liveTotals.contractCompletionPct.toFixed(2)}</strong>
+                      <strong>{formatPercentTr(liveTotals.contractCompletionPct)}</strong>
                       <small className="hk-muted">{formatCents(liveTotals.cumulativeGrossCents, detail.contract.currency)}</small>
                     </div>
                     <div className="hk-kpi">
@@ -799,6 +823,32 @@ export default function HakedisWorkspace() {
                     <div className="hk-card-head">
                       <h3>Yeşil Defter / Metraj Girişi</h3>
                     </div>
+                    {liveOverruns.length > 0 && !isLocked && (
+                      <div className="hk-overrun-box" role="alert">
+                        <strong>
+                          <AlertTriangle size={16} aria-hidden="true" /> Sözleşme miktarı aşımı tespit edildi (
+                          {liveOverruns.map((o) => `${o.pozNo}: ${formatPercentTr(o.overrunPct)}`).join(", ")})
+                        </strong>
+                        <p className="hk-muted">
+                          Kümülatif miktar sözleşme keşif miktarını aşıyor. Kaydetmek veya onaya göndermek için aşım onayı ve en az 10 karakterlik gerekçe zorunludur.
+                        </p>
+                        <label className="hk-overrun-check">
+                          <input
+                            type="checkbox"
+                            checked={overrunApproved}
+                            onChange={(e) => setOverrunApproved(e.target.checked)}
+                          />
+                          <span>Sözleşme miktarı aşımını kontrol ettim ve onaylıyorum</span>
+                        </label>
+                        <input
+                          className="hk-overrun-reason"
+                          value={overrunReason}
+                          onChange={(e) => setOverrunReason(e.target.value)}
+                          placeholder="Aşım gerekçesi (en az 10 karakter, örn. iş artışı / revize proje onayı)..."
+                          aria-label="Sözleşme miktarı aşım gerekçesi"
+                        />
+                      </div>
+                    )}
                     <div className="hk-table-wrap">
                       <table className="hk-table">
                         <thead>
@@ -832,6 +882,7 @@ export default function HakedisWorkspace() {
                                     min="0"
                                     step="0.001"
                                     disabled={isLocked}
+                                    aria-label={`${m.poz_no} ${m.description} bu dönem miktarı (${m.unit})`}
                                     value={draftLines[m.boq_item_id]?.qty ?? "0"}
                                     onChange={(e) =>
                                       setDraftLines((prev) => ({
@@ -848,6 +899,7 @@ export default function HakedisWorkspace() {
                                   <input
                                     className="cell-note"
                                     disabled={isLocked}
+                                    aria-label={`${m.poz_no} ${m.description} metraj notu`}
                                     value={draftLines[m.boq_item_id]?.note ?? ""}
                                     placeholder="Mahal / not"
                                     onChange={(e) =>
@@ -908,7 +960,7 @@ export default function HakedisWorkspace() {
                     <div className="hk-meta-row"><span>İşin Adı</span><strong>{detail.contract.title}</strong></div>
                     <div className="hk-meta-row"><span>Hak Ediş Dönemi</span><strong>{detail.report.period_start} – {detail.report.period_end}</strong></div>
                     <div className="hk-meta-row"><span>Sözleşme Bedeli</span><strong>{formatCents(detail.contract.contract_amount_cents, detail.contract.currency)}</strong></div>
-                    <div className="hk-meta-row"><span>Gerçekleşme / Durum</span><strong>%{liveTotals.contractCompletionPct.toFixed(2)} · {hakedisStatusLabel(detail.report.status)}</strong></div>
+                    <div className="hk-meta-row"><span>Gerçekleşme / Durum</span><strong>{formatPercentTr(liveTotals.contractCompletionPct)} · {hakedisStatusLabel(detail.report.status)}</strong></div>
                   </section>
 
                   <section>
@@ -924,15 +976,15 @@ export default function HakedisWorkspace() {
                       <tbody>
                         <tr><td>Önceki Hak Edişler Kümülatif Tutarı</td><td className="num">—</td><td className="num">{formatCents(liveTotals.prevCumulativeCents, detail.contract.currency)}</td></tr>
                         <tr><td>Bu Dönem Yapılan İş Tutarı</td><td className="num">—</td><td className="num">{formatCents(liveTotals.currentGrossCents, detail.contract.currency)}</td></tr>
-                        <tr><td><strong>Toplam Kümülatif Yapılan İş Tutarı</strong></td><td className="num">%{liveTotals.contractCompletionPct.toFixed(2)}</td><td className="num"><strong>{formatCents(liveTotals.cumulativeGrossCents, detail.contract.currency)}</strong></td></tr>
+                        <tr><td><strong>Toplam Kümülatif Yapılan İş Tutarı</strong></td><td className="num">{formatPercentTr(liveTotals.contractCompletionPct)}</td><td className="num"><strong>{formatCents(liveTotals.cumulativeGrossCents, detail.contract.currency)}</strong></td></tr>
                         <tr><td>Fiyat Farkı</td><td className="num">—</td><td className="num">{formatCents(liveTotals.priceDiffCents, detail.contract.currency)}</td></tr>
                         <tr><td><strong>Bu Dönem Hak Ediş Toplamı (KDV Matrahı)</strong></td><td className="num">—</td><td className="num"><strong>{formatCents(liveTotals.subtotalWithPriceDiffCents, detail.contract.currency)}</strong></td></tr>
                         <tr><td>Hesaplanan KDV</td><td className="num">%{liveTotals.vatRate}</td><td className="num">{formatCents(liveTotals.vatCents, detail.contract.currency)}</td></tr>
-                        <tr><td>KDV Tevkifatı</td><td className="num">{tevkifatLabel(liveTotals.tevkifatNum)}</td><td className="num">-{formatCents(liveTotals.tevkifatCents, detail.contract.currency)}</td></tr>
+                        <tr><td>KDV Tevkifatı</td><td className="num">{tevkifatLabel(liveTotals.tevkifatNum)}</td><td className="num">{formatDeductionCents(liveTotals.tevkifatCents, detail.contract.currency)}</td></tr>
                         <tr><td>Ödenecek KDV</td><td className="num">—</td><td className="num">{formatCents(liveTotals.payableVatCents, detail.contract.currency)}</td></tr>
-                        <tr><td>Teminat Kesintisi</td><td className="num">%{(liveTotals.retentionBps / 100).toFixed(2)}</td><td className="num">-{formatCents(liveTotals.retentionCents, detail.contract.currency)}</td></tr>
-                        <tr><td>Avans Mahsubu</td><td className="num">—</td><td className="num">-{formatCents(liveTotals.advanceDeductionCents, detail.contract.currency)}</td></tr>
-                        <tr><td>Ceza / SGK / Diğer Kesintiler</td><td className="num">—</td><td className="num">-{formatCents(liveTotals.penaltyDeductionCents, detail.contract.currency)}</td></tr>
+                        <tr><td>Teminat Kesintisi</td><td className="num">{formatPercentTr(liveTotals.retentionBps / 100)}</td><td className="num">{formatDeductionCents(liveTotals.retentionCents, detail.contract.currency)}</td></tr>
+                        <tr><td>Avans Mahsubu</td><td className="num">—</td><td className="num">{formatDeductionCents(liveTotals.advanceDeductionCents, detail.contract.currency)}</td></tr>
+                        <tr><td>Ceza / SGK / Diğer Kesintiler</td><td className="num">—</td><td className="num">{formatDeductionCents(liveTotals.penaltyDeductionCents, detail.contract.currency)}</td></tr>
                         <tr className="total-row"><td>NET ÖDENECEK HAK EDİŞ TUTARI</td><td className="num">{detail.contract.currency}</td><td className="num">{formatCents(liveTotals.netPayableCents, detail.contract.currency)}</td></tr>
                       </tbody>
                     </table>
@@ -982,24 +1034,24 @@ export default function HakedisWorkspace() {
                   <section className="hk-signatures">
                     <div className="hk-sig-col">
                       <header>HAZIRLAYAN</header>
-                      <div>
-                        <strong>{detail.report.prepared_by_name || "—"}</strong>
+                      <div className="hk-sig-person">
+                        <strong>{detail.report.prepared_by_name || "—"}</strong>{" "}
                         <small>Hak Ediş Hazırlama</small>
                       </div>
                       <div className="hk-sig-line">İmza / Tarih</div>
                     </div>
                     <div className="hk-sig-col">
                       <header>KONTROL EDEN</header>
-                      <div>
-                        <strong>{detail.report.submitted_by_name || "—"}</strong>
+                      <div className="hk-sig-person">
+                        <strong>{detail.report.submitted_by_name || "—"}</strong>{" "}
                         <small>Teknik / Mali Kontrol</small>
                       </div>
                       <div className="hk-sig-line">İmza / Tarih</div>
                     </div>
                     <div className="hk-sig-col">
                       <header>ONAYLAYAN</header>
-                      <div>
-                        <strong>{detail.report.decided_by_name || detail.branding.signatory_name || "—"}</strong>
+                      <div className="hk-sig-person">
+                        <strong>{detail.report.decided_by_name || detail.branding.signatory_name || "—"}</strong>{" "}
                         <small>{detail.branding.signatory_title || "Yetkili Onay"}</small>
                       </div>
                       <div className="hk-sig-line">İmza / Kaşe</div>
