@@ -18,7 +18,7 @@ type Payment = {
 };
 type ServiceInvoice = { id: string; order_number: string; title: string; customer_name: string; stage: string; quote_cents: number; paid_cents: number };
 type Summary = {
-  total_cents: number; paid_cents: number; remaining_cents: number; open_count: number; overdue_count: number; today: string;
+  total_cents: number; paid_cents: number; remaining_cents: number; open_count: number; overdue_count: number; service_remaining_cents: number; service_open_count: number; today: string;
   other_currencies: { currency: string; remaining_cents: number }[];
 };
 type Snapshot = { receivables: Receivable[]; payments: Payment[]; serviceInvoices: ServiceInvoice[]; summary: Summary; canEdit: boolean; organization: { id: string; name: string } };
@@ -80,7 +80,7 @@ export default function MuhasebeClient() {
   const summary = data?.summary;
 
   return (
-    <CorporateShell activeHref="/muhasebe" title="Muhasebe" moduleBadge="Alacak ve Tahsilat" organizationName={data?.organization.name}>
+    <CorporateShell activeHref="/muhasebe" title="Muhasebe" organizationName={data?.organization.name}>
       <main className="mh-wrap">
         <header className="mh-top">
           <h1>Muhasebe</h1>
@@ -92,10 +92,10 @@ export default function MuhasebeClient() {
 
         {data && summary && <>
           <dl className="mh-kpis" aria-label="Alacak özeti">
-            <div><dt>Toplam alacak</dt><dd>{money(summary.total_cents)}</dd></div>
-            <div><dt>Tahsil edilen</dt><dd>{money(summary.paid_cents)}</dd></div>
-            <div><dt>Kalan alacak</dt><dd>{money(summary.remaining_cents)}</dd>{summary.other_currencies.map((c) => <dd key={c.currency} className="mh-sub">{money(c.remaining_cents, c.currency)}</dd>)}</div>
-            <div><dt>Açık kayıt</dt><dd>{summary.open_count}</dd><dd className={`mh-sub ${summary.overdue_count ? "late" : ""}`}>{summary.overdue_count ? `${summary.overdue_count} kaydın vadesi geçti` : "Vadesi geçen yok"}</dd></div>
+            <div><dt>Kalan alacak</dt><dd>{money(summary.remaining_cents + summary.service_remaining_cents)}</dd><dd className="mh-sub">Hak ediş ve servis toplamı</dd></div>
+            <div><dt>Servis işlerinden kalan</dt><dd>{money(summary.service_remaining_cents)}</dd><dd className="mh-sub">{summary.service_open_count} iş</dd></div>
+            <div><dt>Hak edişlerden kalan</dt><dd>{money(summary.remaining_cents)}</dd><dd className="mh-sub">{money(summary.total_cents)} alacağın {money(summary.paid_cents)} kadarı tahsil edildi</dd>{summary.other_currencies.map((c) => <dd key={c.currency} className="mh-sub">{money(c.remaining_cents, c.currency)}</dd>)}</div>
+            <div><dt>Açık hak ediş alacağı</dt><dd>{summary.open_count}</dd><dd className={`mh-sub ${summary.overdue_count ? "late" : ""}`}>{summary.overdue_count ? `${summary.overdue_count} kaydın vadesi geçti` : "Vadesi geçen yok"}</dd></div>
           </dl>
 
           <section className="mh-card" aria-labelledby="mh-alacak">

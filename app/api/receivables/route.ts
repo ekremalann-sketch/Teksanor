@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   const db = getDb();
   const today = todayTr();
 
-  const [rows, payments, jobs, totals] = await Promise.all([
+  const [rows, payments, jobs, totals, service] = await Promise.all([
     db.prepare("SELECT * FROM receivables WHERE organization_id = ? ORDER BY (paid_cents >= amount_cents), COALESCE(due_date, '9999-12-31'), created_at DESC LIMIT 300")
       .bind(organization.id).all<ReceivableRow>(),
     // Ters kayıt (iptal) kaynağını istek kimliğinden taşır: "void:<tahsilat no>".
@@ -44,6 +44,7 @@ export async function GET(request: Request) {
         SUM(paid_cents < amount_cents) AS open_count, SUM(paid_cents < amount_cents AND due_date IS NOT NULL AND due_date < ?) AS overdue_count
       FROM receivables WHERE organization_id = ? GROUP BY currency ORDER BY currency = 'TRY' DESC, currency`)
       .bind(today, organization.id).all<{ currency: string; total_cents: number; paid_cents: number; remaining_cents: number; open_count: number; overdue_count: number }>(),
+    db.prepare("SELECT COALESCE(SUM(quote_cents - paid_cents), 0) AS cents, count(*) AS n FROM service_jobs WHERE organization_id = ? AND stage = 'accepted' AND paid_cents < quote_cents").bind(organization.id).first<{ cents: number; n: number }>(),
   ]);
 
   const receivables = rows.results.map((r) => {
@@ -60,6 +61,7 @@ export async function GET(request: Request) {
     open_count: totals.results.reduce((n, t) => n + t.open_count, 0),
     overdue_count: totals.results.reduce((n, t) => n + t.overdue_count, 0),
     other_currencies: totals.results.filter((t) => t.currency !== "TRY"),
+    service_remaining_cents: service?.cents ?? 0, service_open_count: service?.n ?? 0,
     today,
   };
   await recordRead(user.id, organization.id, "receivables:list");

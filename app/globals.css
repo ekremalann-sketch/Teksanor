@@ -110,14 +110,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .section-heading h2, .approach-copy h2, .portal-callout h2 { margin: 0; font-size: clamp(34px, 4vw, 54px); line-height: 1.12; letter-spacing: -.038em; }
 .section-heading p, .approach-copy > p, .portal-callout p { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.75; }
 .services-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
-.service-card { min-height: 310px; position: relative; padding: 26px; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(160deg, #fff, #f7f9fc); overflow: hidden; transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease; }
-.service-card:hover { transform: translateY(-4px); border-color: #acc8ea; box-shadow: 0 20px 50px rgba(24,51,83,.08); }
 .service-number { position: absolute; top: 22px; right: 22px; color: #cbd5e1; font-weight: 800; font-size: 12px; }
-.service-icon { width: 46px; height: 46px; display: grid; place-items: center; color: #b08132; border: 1px solid #e7d2a9; border-radius: 11px; background: #fbf5e9; }
-.service-card h3 { margin: 56px 0 14px; font-size: 20px; letter-spacing: -.02em; }
-.service-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.75; }
-.service-discover { margin-top: 24px; display: inline-flex; align-items: center; gap: 7px; color: #2868ad; font-size:12px; font-weight: 800; }
-.service-card:hover .service-discover svg { transform: translateX(4px); }.service-discover svg { transition: transform .2s ease; }
 
 .platform-showcase { padding: 105px clamp(24px, 6vw, 92px); display: grid; grid-template-columns: .92fr 1.08fr; align-items: center; gap: clamp(50px, 7vw, 110px); color: #eaf2fc; background: linear-gradient(135deg, #06111f, #0b213d 56%, #102f57); }
 .platform-showcase-copy h2 { max-width: 680px; margin: 0; font-size: clamp(36px, 4.5vw, 60px); line-height: 1.08; letter-spacing: -.045em; }
@@ -291,7 +284,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .preview-content { padding: 20px 14px; }.preview-cards { gap: 7px; }.preview-cards i { height: 78px; }.preview-chart { height: 145px; padding-inline: 12px; }
   .section-heading { grid-template-columns: 1fr; gap: 18px; }
   .services-grid { grid-template-columns: 1fr; }
-  .service-card { min-height: 250px; }
   .portal-callout { margin: 64px 20px; grid-template-columns: 1fr; gap: 28px; }
   .portal-callout .primary-action { justify-self: start; }
   .site-footer { grid-template-columns: 1fr; gap: 24px; padding: 42px 22px 28px; }
@@ -871,7 +863,6 @@ td { height: 64px; font-size:12px; }
   .section-block, .approach-section { padding: 66px 20px; }
   .section-heading h2, .approach-copy h2, .portal-callout h2 { font-size: 34px; }
   .section-heading p, .approach-copy > p, .portal-callout p { font-size: 15px; }
-  .service-card { padding: 22px; }
   .portal-callout { margin: 52px 16px; padding: 30px 22px; }
 }
 
@@ -1792,7 +1783,9 @@ img[src*="teksanor-logo"]{aspect-ratio:5/2;object-fit:contain}
   .users-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
 .users-page { max-width: none; padding-inline: max(16px, calc((100vw - 1180px) / 2)); }
-.users-list li { grid-template-columns: 40px minmax(160px, 1.3fr) minmax(160px, 1.2fr) 72px 236px; }
+.users-list li { grid-template-columns: 40px minmax(130px, 1.2fr) minmax(130px, 1.1fr) 104px 64px 260px; }
+.users-header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.users-field { white-space: nowrap; }
 @media (max-width: 760px) { .users-list li { grid-template-columns: 38px 1fr auto; } }
 
 /* Otomasyon acil durdurma şeridi */
@@ -1871,3 +1864,11 @@ img[src*="teksanor-logo"]{aspect-ratio:5/2;object-fit:contain}
 .customer-history li a { display: flex; align-items: center; min-height: 32px; color: #0b5aa0; font-size: 14px; }
 .customer-history :is(small, p) { color: #4f6178; font-size: 13px; }
 @media (max-width: 900px) { .customer-layout, .customer-history { grid-template-columns: minmax(0, 1fr); } .users-field { grid-column: 2 / 4; } }
+.sector-question { margin-bottom: 16px; padding: 18px; border: 1px solid #d3ad66; border-radius: 12px; background: #fffbf2; }
+.sector-question h2 { margin: 0 0 4px; font-size: 18px; }
+.sector-question p { margin: 0 0 12px; color: #4f6178; font-size: 14px; }
+.sector-question :is(div, form) { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.sector-question form { margin-top: 12px; }
+.sector-question label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+.sector-question input { min-height: 44px; padding: 0 12px; border: 1px solid #8aa0b4; border-radius: 8px; font: inherit; }
+.sector-question button { min-height: 44px; padding: 0 16px; border: 1px solid #0a172a; border-radius: 8px; background: #fff; color: #0a172a; font: inherit; font-weight: 600; cursor: pointer; }

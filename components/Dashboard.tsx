@@ -31,6 +31,7 @@ import { AssetsView, MaintenanceView, type Asset, type MaintenancePlan } from ".
 import { paymentImportPayload } from "@/lib/finance";
 import FlowsCard from "./home/FlowsCard";
 import { UserFields } from "./shared/UserFields";
+import { SectorQuestion } from "./home/SectorQuestion";
 import { ServiceReport } from "./modules/ServiceReport";
 import { TodayCard } from "./home/TodayCard";
 import { DEPARTMENTS } from "@/lib/department-catalog";
@@ -690,6 +691,7 @@ function CompanyHome({ data, organizationId, canManage, projects, tasks, workOrd
   const alerts = todayAlerts({ today: new Date().toISOString().slice(0, 10), tasks, risks, procurement, attentionCount: data.attentionCount, canView: (page) => data.access?.viewModules?.includes(page) ?? true });
   // T7: tek "Bugün" listesi. Onaylar, aksiyonlar, finans takibi ve servis işleri aynı listede; geri kalanı "Daha fazla" altında.
   return <>
+    {canManage && data.organization.kind !== "personal" && !data.profile?.sector && <SectorQuestion organizationId={organizationId} />}
     <TodayCard key={organizationId} organizationId={organizationId} profile={data.profile} canManage={canManage} onNavigate={onNavigate} alerts={alerts} />
     <details className="home-more"><summary>Daha fazla</summary>
     
