@@ -136,8 +136,9 @@ export default function CorporateShell({
   const currentSelectValue = ALL_ITEMS.some((item) => item.href === activeHref) ? activeHref : "/panel";
 
   function handleQuickSwitch(nextHref: string) {
-    if (!nextHref || nextHref === activeHref) return;
-    window.location.assign(withOrganizationQuery(nextHref, orgQuery));
+    const matched = ALL_ITEMS.find((item) => item.href === nextHref);
+    if (!matched || matched.href === activeHref) return;
+    window.location.assign(withOrganizationQuery(matched.href, orgQuery));
   }
 
   async function handleLogout() {
