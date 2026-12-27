@@ -1881,3 +1881,15 @@ img[src*="teksanor-logo"]{aspect-ratio:5/2;object-fit:contain}
 .preview-select select, .users-filter button, .users-search input { min-height: 44px; }
 .dashboard-main :is(.activity-link, .setup-list a, .home-more a) { display: inline-flex; align-items: center; min-height: 44px; }
 .customer-history li a { min-height: 44px; }
+.cs-topbar .work-button { padding: 0 14px; }
+.cs-topbar .topbar-search { flex: 0 1 220px; min-width: 120px; }
+@media (max-width: 1023px) {
+  .cs-topbar { flex-wrap: wrap; height: auto; }
+  .cs-topbar .topbar-search { position: static; display: flex; flex: 1 1 160px; }
+}
+@media (max-width: 640px) {
+  .cs-topbar .preview-select, .cs-topbar .work-label { display: none; }
+  .cs-topbar .work-button { padding: 0; }
+  .cs-topbar:has(.topbar-search) .cs-topbar-right { flex: 1 1 100%; flex-wrap: wrap; }
+  .cs-topbar:has(.topbar-search) .cs-topbar-left { flex: 1 1 100%; }
+}

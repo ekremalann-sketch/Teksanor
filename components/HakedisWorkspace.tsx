@@ -441,8 +441,9 @@ export default function HakedisWorkspace() {
         reject: "Hak ediş gerekçesiyle reddedildi.",
         reopen: "Hak ediş düzenleme için tekrar taslağa alındı.",
       };
-      setNotice(labels[action]);
+      // Bildirim güncel durum ekrana geldikten sonra yazılır; hemen basılan belge eski durumu göstermesin.
       await loadList(selectedContractId, detail.report.id);
+      setNotice(labels[action]);
     } catch (err) {
       setError(errorText(err, "Onay akışı güncellenemedi."));
     } finally {

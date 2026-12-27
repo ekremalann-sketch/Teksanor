@@ -563,7 +563,7 @@ export default function Dashboard() {
       organizationName={data.organization.name} revision={organizationId} onPanel={navigate}
       previewAs={previewProfile ? { profile: previewProfile, viewModules: accessRules[previewProfile].view } : null}
       topbarActions={<>
-        <div className="topbar-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Kayıt ara..." aria-label="Kayıt ara" /></div>
+        {EXPORTABLE.has(active) && <div className="topbar-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Kayıt ara..." aria-label="Kayıt ara" /></div>}
         {(["owner", "company_admin"].includes(data.access?.profile || "") || data.user.role === "admin") && !viewAs && <label className="preview-select"><span className="sr-only">Rol gözünden önizle</span><select aria-label="Rol gözünden önizle" value={previewProfile ?? ""} onChange={(event) => { const next = (event.target.value || null) as AccessProfile | null; setPreviewProfile(next); const home = homeFor({ profile: next ?? data.access?.profile ?? "owner", department: next ? null : data.access?.department }); navigate(home.startsWith("/panel#panel=") ? home.slice(13) : "overview"); }}><option value="">Kendi görünümüm</option>{(Object.keys(accessRules) as AccessProfile[]).filter((key) => key !== "owner" && key !== "company_admin").map((key) => <option key={key} value={key}>{accessRules[key].label} gözünden</option>)}</select></label>}
         {serviceHealth && !serviceHealth.ok && <span className="panel-service-warning" role="status">Bağlantı sorunu: bazı kayıtlar güncel olmayabilir</span>}
         <div className="cs-pop" ref={topbarActionsRef}>
@@ -949,7 +949,7 @@ function CompanyView({ organization, profile, organizationId, canManage, onEdit,
         <button type="button" className="panel-primary" onClick={onEdit}><Settings size={16} /> Bilgileri düzenle</button>
       </div>}
     </div>
-    <IbanApproval organizationId={organizationId} onDone={onReload} onError={onError} />
+    {canManage && <IbanApproval organizationId={organizationId} onDone={onReload} onError={onError} />}
     <div className="company-info-grid">{items.map(([label, value]) => <div key={label}><span>{label}</span><b>{value || "Henüz girilmedi"}</b></div>)}</div>
     <div className="company-privacy"><ShieldCheck size={19} /><span><b>Şirkete özel kayıt</b>Bu bilgiler yalnızca bu çalışma alanına erişimi olan kişiler ve Teksanor platform yetkilileri tarafından görülebilir. Yüklenen logo (PNG/JPEG/WebP, maks. 512 KB) resmi hak ediş çıktılarına otomatik eklenir.</span></div>
   </section>;

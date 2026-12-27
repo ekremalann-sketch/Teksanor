@@ -662,6 +662,10 @@
 }
 .hk-table :is(td, th) {
   height: auto;
+  white-space: normal;
+}
+.hk-table .num {
+  white-space: nowrap;
 }
 .hk-page main > *,
 .hk-terms > * {
@@ -797,6 +801,9 @@
   }
   .hk-table tr {
     break-inside: avoid;
+  }
+  .hk-print-sheet h3 {
+    break-after: avoid;
   }
   .hk-table th {
     -webkit-print-color-adjust: exact;

@@ -275,3 +275,4 @@
 .service-cash>button,.plan-toolbar button{background:#fff!important;color:var(--sv-ink)!important;border-color:#b7c6d6!important}
 @media(min-width:761px){.cs-content .service-savebar{position:static;margin-top:4px;padding:0;border:0;box-shadow:none}.service-shell .service-savebar>button{width:auto}.service-shell{padding-bottom:32px}}
 .flow-list input:not([type=checkbox]),.flow-add input:not([type=checkbox]){min-height:44px}
+@media(max-width:560px){.service-stock-table :is(th,td):nth-child(4){display:none}.service-stock-table td{padding:8px 4px}}

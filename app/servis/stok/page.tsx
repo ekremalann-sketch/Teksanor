@@ -35,7 +35,7 @@ export default function StockPage(){
   {error?<p role="alert">{error}</p>:<>
   <div className="service-grid"><label>Ara<input value={q} onChange={e=>setQ(e.target.value)} placeholder="Kod, ad veya barkod"/></label>
    <label className="service-check"><input type="checkbox" checked={onlyCritical} onChange={e=>setOnlyCritical(e.target.checked)}/> Yalnız kritik olanlar</label></div>
-  {parts&&(shown.length?<div className="service-table-wrap" role="region" aria-label="Tablo" tabIndex={0}><table className="service-cash-table"><thead><tr><th>Parça</th><th>Depoda</th><th>İşlerde</th><th>Alış / Satış</th><th><span className="sr-only">İşlem</span></th></tr></thead><tbody>
+  {parts&&(shown.length?<div className="service-table-wrap" role="region" aria-label="Tablo" tabIndex={0}><table className="service-cash-table service-stock-table" style={{minWidth:0}}><thead><tr><th>Parça</th><th>Depoda</th><th>İşlerde</th><th>Alış / Satış</th><th><span className="sr-only">İşlem</span></th></tr></thead><tbody>
    {shown.map(p=>{const low=p.critical_level>0&&p.on_hand<=p.critical_level;return <tr key={p.id} className={low?"service-stock-low":""}>
     <td><b>{p.code}</b> · {p.name}{p.barcode&&<small> · {p.barcode}</small>}</td>
     <td>{qty(p.on_hand,p.unit)}{low&&<small> (kritik: {qty(p.critical_level,p.unit)})</small>}</td><td>{p.reserved?qty(p.reserved,p.unit):"Yok"}</td>
