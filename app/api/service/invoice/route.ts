@@ -14,7 +14,7 @@ export async function GET(request:Request){
  try{({organization}=await requireOrganization(request,user));}catch(e){return NextResponse.json({error:"Erişim reddedildi."},{status:403});}
  await ensureServiceColumns();
  const access=await getMemberAccess(user,organization);
- if(!["owner","company_admin","ceo","manager"].includes(access.profile))return NextResponse.json({error:"Fatura taslağını yönetici indirir."},{status:403});
+ if(!["owner","company_admin","ceo","manager","finance"].includes(access.profile))return NextResponse.json({error:"Fatura taslağını yönetici veya muhasebe indirir."},{status:403});
  const url=new URL(request.url);
  const job=await serviceJob(String(url.searchParams.get("id")||""),organization.id);
  if(!job)return NextResponse.json({error:"Servis kaydı bulunamadı."},{status:404});
