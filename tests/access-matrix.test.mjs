@@ -44,6 +44,9 @@ function seed(org){
     if(t==='notifications')values.is_read=0;
     if(t==='tax_settings')Object.assign(values,{kind:'damga',effective_from:'2026-01-01'});
     if(t==='receivables')values.source_type='hakedis';
+    if(t==='service_counters')values.year='2026';
+    if(t==='maintenance_jobs')Object.assign(values,{plan_id:`maintenance_plans-${org}`,due_date:'2026-01-01'});
+    if(t==='service_customer_links')values.code_hash=`links-${org}`;
     if(t==='department_process_events')values.process_id=`department_processes-${org}`;
     const keys=Object.keys(values);
     sql.prepare(`INSERT INTO ${t}(${keys.join(',')}) VALUES(${keys.map(()=>'?').join(',')})`).run(...keys.map(k=>values[k]));

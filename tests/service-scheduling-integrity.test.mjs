@@ -3,7 +3,7 @@ import {createHarness} from './helpers/harness.mjs';import {assertSqlBindings} f
 const h=await createHarness('service-scheduling-integrity',{jobs:'./app/api/service/jobs/route.ts',approval:'./app/api/service/approval/route.ts'},{strictBindings:true});
 const {api,sql,req}=h;await h.user('sim-owner','sim-org','owner','owner');await h.user('sim-tech','sim-org','member','employee');
 const act=b=>api.jobs.POST(req('sim-owner','/api/service/jobs','POST',b,'sim-org'));
-async function fixture(title){const c=await act({action:'create',title,scheduledDate:'2026-11-01'});assert.equal(c.status,201);const {id}=await c.json();assert.equal((await act({action:'update',id,version:1,stage:'quoted',quote:100})).status,200);const shared=await act({action:'share',id,version:2,purpose:'quote'});assert.equal(shared.status,200);const {path}=await shared.json();return{id,token:path.split('token=')[1]};}
+async function fixture(title){const c=await act({action:'create',title,scheduledDate:'2026-11-01'});assert.equal(c.status,201);const {id}=await c.json();assert.equal((await act({action:'update',id,version:1,stage:'quoted',quote:100,vatMode:'inclusive',vatRate:20})).status,200);const shared=await act({action:'share',id,version:2,purpose:'quote'});assert.equal(shared.status,200);const {path}=await shared.json();return{id,token:path.split('token=')[1]};}
 const job=id=>sql.prepare('SELECT assigned_user_id,version FROM service_jobs WHERE id=?').get(id);
 const order=id=>sql.prepare('SELECT scheduled_date FROM work_orders WHERE id=?').get(id);
 const approvals=id=>sql.prepare('SELECT * FROM service_approvals WHERE job_id=? ORDER BY id').all(id);

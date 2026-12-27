@@ -18,7 +18,7 @@ await test('teklif kalemleri sunucuda toplanır, gerekçeli revizyon ve ret tek 
  const lines=[{kind:'item',label:'Sentetik parça',quantity:2,unitCents:2500},{kind:'labor',label:'Sentetik işçilik',quantity:1,unitCents:1500}];
  const secondLines=[{...lines[0],quantity:3},lines[1]];
  const finalLines=[lines[0],{...lines[1],unitCents:2000}];
- const revise=(reason,who='boss',version=job(id).version,revisionLines=lines)=>act(who,{action:'quote-revise',id,version,lines:revisionLines,reason,totalCents:1});
+ const revise=(reason,who='boss',version=job(id).version,revisionLines=lines)=>act(who,{action:'quote-revise',id,version,lines:revisionLines,reason,totalCents:1,vatMode:'inclusive',vatRate:20});
  assert.equal((await revise('', 'employee')).status,403);
  assert.equal((await revise('')).status,200);
  assert.equal(job(id).quote_cents,6500);
@@ -62,7 +62,7 @@ await test('1) iş emri: yönetici servis talebi açar, çalışana atar',async(
   assert.equal(job(id).stage,'requested');assert.equal(wo(id).status,'open');
 });
 await test('2) teklif: tutar kaydedilir; onaysız işe başlanamaz',async()=>{
-  assert.equal((await act('boss',{action:'update',id,version:1,stage:'quoted',quote:2500,labor:800,parts:600,travel:100})).status,200);
+  assert.equal((await act('boss',{action:'update',id,version:1,stage:'quoted',quote:2500,vatMode:'inclusive',vatRate:20,labor:800,parts:600,travel:100})).status,200);
   assert.equal(job(id).quote_cents,250000);
   assert.equal((await act('employee',{action:'update',id,version:2,stage:'in_progress'})).status,400);
 });

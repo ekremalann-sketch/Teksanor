@@ -76,3 +76,38 @@ CREATE INDEX IF NOT EXISTS idx_receivables_org ON receivables(organization_id, d
 
 CREATE INDEX IF NOT EXISTS idx_receivable_payments ON receivable_payments(receivable_id);
 
+-- İş numarası sayacı, bakımdan açılan işler ve müşteri takip bağlantıları.
+CREATE TABLE IF NOT EXISTS service_counters (
+  organization_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  year TEXT NOT NULL,
+  last_value INTEGER NOT NULL,
+  PRIMARY KEY (organization_id, year)
+);
+
+CREATE TABLE IF NOT EXISTS service_settings (
+  organization_id TEXT PRIMARY KEY REFERENCES organizations(id) ON DELETE CASCADE,
+  staff_payments INTEGER NOT NULL DEFAULT 0,
+  staff_reserve INTEGER NOT NULL DEFAULT 0,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS maintenance_jobs (
+  plan_id TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  job_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (plan_id, due_date)
+);
+
+CREATE TABLE IF NOT EXISTS service_customer_links (
+  code_hash TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  organization_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_service_customer_links_job ON service_customer_links(job_id);
+
+CREATE INDEX IF NOT EXISTS idx_maintenance_jobs_job ON maintenance_jobs(job_id);

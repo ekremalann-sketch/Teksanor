@@ -1,4 +1,4 @@
-import { initializeService } from "./service";
+import { ensureServiceColumns, initializeService } from "./service";
 import { requestSafeInitializer } from "./request-safe-initializer";
 import { acceptanceColumns, acceptanceTables } from "./acceptance-schema";
 import { env } from "cloudflare:workers";
@@ -634,12 +634,14 @@ const ensureHakedisAndBranding = requestSafeInitializer(async (database: Databas
 });
 
 // Paket içeriği değişirse sürüm artırılır; aksi hâlde yeni tablo veya sütun kurulmaz.
-const ACCEPTANCE_PACKAGE_VERSION = "2026-12-27-v1";
+const ACCEPTANCE_PACKAGE_VERSION = "2026-12-27-v2";
 // 27.12.2026 paketi: yalnız eklemeli. Tablolar db/migrations/20261227_kabul_duzeltmeleri.sql ile aynıdır.
 const ensureAcceptancePackage = requestSafeInitializer(async (database: Database) => {
   // İstek başına sorgu sınırı var: kurulum bir kez yapılır, sonraki açılışlar tek sorguyla geçer.
   const done = await database.prepare("SELECT 1 AS ok FROM app_metadata WHERE key = 'acceptance_package' AND value = ?").bind(ACCEPTANCE_PACKAGE_VERSION).first();
   if (done) return;
+  // Eski kurulumlarda servis tabloları ilk servis isteğinde kuruluyordu; sütun eklenmeden önce hazır olmalı.
+  await ensureServiceColumns(database);
   await database.batch(acceptanceTables.map((statement) => database.prepare(statement)));
   for (const [table, columns] of acceptanceColumns) await addMissingColumns(database, table, columns);
   await database.prepare(`INSERT INTO app_metadata (key, value, updated_at) VALUES ('acceptance_package', ?, CURRENT_TIMESTAMP)

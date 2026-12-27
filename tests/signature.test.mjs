@@ -29,7 +29,7 @@ let id;
 test('müşteri imzalı onay: imza saklanır, denetim kaydı "imzalı" der, servis masasında görünür',async()=>{
   const c=await act('boss',{action:'create',title:'Sentetik imza testi',customerName:'Demo Müşteri',assignedUserId:'employee'});
   assert.equal(c.status,201);id=(await c.json()).id;
-  assert.equal((await act('boss',{action:'update',id,version:1,stage:'quoted',quote:1000})).status,200);
+  assert.equal((await act('boss',{action:'update',id,version:1,stage:'quoted',quote:1000,vatMode:'inclusive',vatRate:20})).status,200);
   const token=await share(id,'quote');
   assert.equal((await customer(token,{name:'Demo Müşteri',consent:true,signature:[[1,2,3]]})).status,400,'bozuk imza reddedilmeli');
   assert.equal(sql.prepare('SELECT stage FROM service_jobs WHERE id=?').get(id).stage,'quoted','reddedilen istek aşamayı değiştirmemeli');
@@ -44,7 +44,7 @@ test('müşteri imzalı onay: imza saklanır, denetim kaydı "imzalı" der, serv
 
 test('imzasız onay eskisi gibi çalışır (geriye uyumlu)',async()=>{
   const c=await act('boss',{action:'create',title:'Sentetik imzasız',customerName:'Demo'});const jid=(await c.json()).id;
-  await act('boss',{action:'update',id:jid,version:1,stage:'quoted',quote:500});
+  await act('boss',{action:'update',id:jid,version:1,stage:'quoted',quote:500,vatMode:'inclusive',vatRate:20});
   const token=await share(jid,'quote');
   assert.equal((await customer(token,{name:'Demo',consent:true})).status,200);
   assert.equal(sql.prepare('SELECT signature_path FROM service_approvals WHERE job_id=? AND approved_at IS NOT NULL').get(jid).signature_path,null);

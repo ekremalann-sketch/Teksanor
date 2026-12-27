@@ -130,6 +130,8 @@ export function organizationStatements(database: ReturnType<typeof getDb>, input
       database.prepare(`INSERT INTO organization_period_summaries
       (id, organization_id, period, sort_order) VALUES (?, ?, 'Başlangıç dönemi', 1)`)
         .bind(createId("summary"), id),
+      // Yeni firmada saha ekibi kendi işinde tahsilat girebilir ve parça ayırabilir; yönetici akış ekranından kapatabilir.
+      database.prepare("INSERT INTO service_settings (organization_id, staff_payments, staff_reserve, updated_by) VALUES (?, 1, 1, ?)").bind(id, input.ownerId),
     ],
   };
 }

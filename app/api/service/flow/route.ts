@@ -6,6 +6,7 @@ import {requireOrganization} from "@/lib/tenancy";
 import {rejectCrossSiteMutation} from "@/lib/security";
 import {ensureServiceColumns} from "@/lib/service";
 import {buildFlow,EDITABLE_AFTER,loadFlowCustom,REQUIRED_FIELDS,sanitizeCustom} from "@/lib/flow-store";
+import {serviceSettings} from "@/lib/service-settings";
 import {TECHNICAL_SERVICE_FLOW} from "@/lib/flow-definition";
 
 // T5: firmanın teknik servis akışını okur ve (yalnız yönetici) kaydeder.
@@ -21,9 +22,18 @@ async function handle(request:Request){
  const counts=(await db.prepare("SELECT stage,count(*) AS n FROM service_jobs WHERE organization_id=? GROUP BY stage").bind(organization.id).all<{stage:string;n:number}>()).results;
  const stageCounts=Object.fromEntries(counts.map(c=>[c.stage,Number(c.n)]));
  const members=manage?(await db.prepare("SELECT u.id,u.full_name FROM users u JOIN organization_members m ON m.user_id=u.id WHERE m.organization_id=? AND m.active=1 AND u.active=1 ORDER BY u.full_name").bind(organization.id).all<{id:string;full_name:string}>()).results:[];
- if(request.method==="GET")return NextResponse.json({manage,members,version:current.version,stageCounts,custom:current.custom,flow:buildFlow(current.custom),base:TECHNICAL_SERVICE_FLOW,editableAfter:EDITABLE_AFTER,requiredFields:REQUIRED_FIELDS});
+ if(request.method==="GET")return NextResponse.json({manage,members,version:current.version,stageCounts,custom:current.custom,flow:buildFlow(current.custom),base:TECHNICAL_SERVICE_FLOW,editableAfter:EDITABLE_AFTER,requiredFields:REQUIRED_FIELDS,settings:await serviceSettings(organization.id)});
  if(!manage)return NextResponse.json({error:"Akışı yalnız yönetici değiştirir."},{status:403});
- const body=await request.json().catch(()=>null) as {version?:unknown;custom?:unknown;moves?:unknown}|null;
+ const body=await request.json().catch(()=>null) as {version?:unknown;custom?:unknown;moves?:unknown;action?:unknown;staffPayments?:unknown;staffReserve?:unknown}|null;
+ if(body?.action==="settings"){
+  if(typeof body.staffPayments!=="boolean"||typeof body.staffReserve!=="boolean")return NextResponse.json({error:"Geçersiz ayar."},{status:400});
+  const word=(on:boolean)=>on?"açık":"kapalı";
+  await db.batch([
+   db.prepare("INSERT INTO service_settings(organization_id,staff_payments,staff_reserve,updated_by) VALUES(?,?,?,?) ON CONFLICT(organization_id) DO UPDATE SET staff_payments=excluded.staff_payments,staff_reserve=excluded.staff_reserve,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP").bind(organization.id,Number(body.staffPayments),Number(body.staffReserve),user.id),
+   auditStatement(user.id,"update","service_settings",organization.id,`Saha ekibi yetkileri: tahsilat ${word(body.staffPayments)}, parça ayırma ${word(body.staffReserve)}.`,organization.id,true),
+  ]);
+  return NextResponse.json({ok:true,settings:await serviceSettings(organization.id)});
+ }
  if(!body||Number(body.version)!==current.version)return NextResponse.json({error:"Akış başka biri tarafından değişti. Sayfayı yenileyin."},{status:409});
  const parsed=sanitizeCustom(body.custom);
  if(!parsed.ok)return NextResponse.json({error:parsed.errors[0],errors:parsed.errors},{status:400});

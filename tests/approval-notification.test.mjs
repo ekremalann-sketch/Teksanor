@@ -9,10 +9,12 @@ await h.user('boss','a','owner','owner');await h.user('mgr','a','member','manage
 const json=async(r)=>r.json();
 const share=async(id,version)=>new URLSearchParams((await json(await api.jobs.POST(req('boss','/api/service/jobs','POST',{action:'share',id,version,purpose:'quote'},'a')))).path.split('#')[1]).get('token');
 const customer=(t,body)=>api.approval.POST(new Request('https://test.local/api/service/approval',{method:'POST',headers:{Authorization:'Bearer '+t,Origin:'https://test.local','Content-Type':'application/json'},body:JSON.stringify(body)}));
-const notes=(job)=>sql.prepare("SELECT user_id,title,body,type FROM notifications WHERE entity_type='service_job' AND entity_id=? ORDER BY user_id").all(job);
+const notes=(job)=>sql.prepare("SELECT user_id,title,body,type FROM notifications WHERE entity_type='service_job' AND entity_id=? AND title NOT LIKE 'Size iş atandı:%' ORDER BY user_id").all(job);
+// Atama bildirimi ayrı bir olaydır: iş açılırken yalnız sorumluya bir kez gider.
+const assigned=(job)=>sql.prepare("SELECT user_id FROM notifications WHERE entity_id=? AND title LIKE 'Size iş atandı:%'").all(job).map(r=>r.user_id);
 async function quotedJob(title){
   const r=await api.jobs.POST(req('boss','/api/service/jobs','POST',{action:'create',title,customerName:'Demo müşteri',assignedUserId:'tech'},'a'));assert.equal(r.status,201);const id=(await json(r)).id;
-  assert.equal((await api.jobs.POST(req('boss','/api/service/jobs','POST',{action:'update',id,version:1,stage:'quoted',quote:1000,labor:100,parts:200,travel:50},'a'))).status,200);
+  assert.equal((await api.jobs.POST(req('boss','/api/service/jobs','POST',{action:'update',id,version:1,stage:'quoted',quote:1000,vatMode:'inclusive',vatRate:20,labor:100,parts:200,travel:50},'a'))).status,200);
   return id;
 }
 

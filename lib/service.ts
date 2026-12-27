@@ -97,7 +97,10 @@ export const transitions:Record<string,string[]>=transitionsOf(TECHNICAL_SERVICE
 // Kullanıcıya gösterilmesi güvenli, elle yazılmış iş kuralı mesajları için.
 export class ServiceRuleError extends Error {}
 export function validateTransition(current:string,next:string){if(current!==next&&!transitions[current]?.includes(next))throw new ServiceRuleError("Bu durum değişikliği için önceki adımları tamamlayın.");}
-export function totals(job:{quote_cents:number;labor_cents:number;parts_cents:number;travel_cents:number;paid_cents:number}){const cost=job.labor_cents+job.parts_cents+job.travel_cents;return {cost_cents:cost,margin_cents:job.quote_cents-cost,remaining_cents:Math.max(0,job.quote_cents-job.paid_cents)};}
-export async function serviceJob(id:string,organizationId:string){return getDb().prepare(`SELECT w.title,w.description,w.customer_name,w.location,w.scheduled_date,w.order_number,w.assigned_to,s.*,a.name AS asset_name,a.asset_code
+/** KDV hariç teklif tutarı; KDV seçimi yapılmamış eski kayıtta tutar olduğu gibi kalır. */
+export function netQuote(job:{quote_cents:number;vat_mode?:string|null;vat_rate?:number|null}){return job.vat_mode&&job.vat_rate!=null?Math.round(job.quote_cents*100/(100+Number(job.vat_rate))):job.quote_cents;}
+export function totals(job:{quote_cents:number;labor_cents:number;parts_cents:number;travel_cents:number;paid_cents:number;vat_mode?:string|null;vat_rate?:number|null}){const cost=job.labor_cents+job.parts_cents+job.travel_cents;return {cost_cents:cost,margin_cents:netQuote(job)-cost,remaining_cents:Math.max(0,job.quote_cents-job.paid_cents)};}
+export async function serviceJob(id:string,organizationId:string){return getDb().prepare(`SELECT w.title,w.description,w.customer_name,w.location,w.scheduled_date,w.order_number,w.assigned_to,s.*,a.name AS asset_name,a.asset_code,c.phone AS customer_phone,c.email AS customer_email,c.address AS customer_address,c.tax_number AS customer_tax_number,c.tax_office AS customer_tax_office
  FROM service_jobs s JOIN work_orders w ON w.id=s.id AND w.organization_id=s.organization_id
+ LEFT JOIN customers c ON c.id=s.customer_id AND c.organization_id=s.organization_id
  LEFT JOIN assets a ON a.id=s.asset_id AND a.organization_id=s.organization_id WHERE s.id=? AND s.organization_id=?`).bind(id,organizationId).first<Record<string,unknown>>();}

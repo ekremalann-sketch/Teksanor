@@ -4,15 +4,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { auditStatement, getDb } from "@/lib/db";
 import { rejectCrossSiteMutation } from "@/lib/security";
 import { requireOrganization } from "@/lib/tenancy";
-
-function nextDate(source: string, type: string, value: number) {
-  const date = source ? new Date(`${source}T12:00:00Z`) : new Date();
-  if (type === "day") date.setUTCDate(date.getUTCDate() + value);
-  if (type === "week") date.setUTCDate(date.getUTCDate() + value * 7);
-  if (type === "month") date.setUTCMonth(date.getUTCMonth() + value);
-  if (type === "year") date.setUTCFullYear(date.getUTCFullYear() + value);
-  return date.toISOString().slice(0, 10);
-}
+import { nextMaintenanceDate } from "@/lib/maintenance-jobs";
+import { optionalCalendarDate } from "@/lib/dates";
+import { todayTr } from "@/lib/format-tr";
 
 export async function PUT(request: Request, routeContext: { params: Promise<{ id: string }> }) {
   const rejected = rejectCrossSiteMutation(request); if (rejected) return rejected;
@@ -26,18 +20,24 @@ export async function PUT(request: Request, routeContext: { params: Promise<{ id
     const body = await request.json() as Record<string, unknown>;
     const action = String(body.action || "");
     if (action === "complete") {
-      const completed = new Date().toISOString().slice(0, 10);
-      const next = current.frequency_type === "usage" ? current.next_due_date : nextDate(completed, String(current.frequency_type), Number(current.frequency_value || 1));
+      // Bakım servis işine dönüştüyse plan o iş tamamlanınca ilerler; elle kapatmak kaydı ikiye bölerdi.
+      const open = await getDb().prepare("SELECT w.order_number FROM maintenance_jobs mj JOIN service_jobs s ON s.id=mj.job_id JOIN work_orders w ON w.id=s.id WHERE mj.plan_id=? AND mj.due_date=? AND mj.organization_id=? AND s.stage NOT IN ('completed','accepted','collected','cancelled')")
+        .bind(id, current.next_due_date, organization.id).first<{ order_number: string }>();
+      if (open) return NextResponse.json({ error: `Bu bakım için ${open.order_number} numaralı iş açık. İşi tamamladığınızda plan kendiliğinden ilerler.` }, { status: 409 });
+      const completed = todayTr();
+      const next = current.frequency_type === "usage" ? current.next_due_date : nextMaintenanceDate(completed, String(current.frequency_type), Number(current.frequency_value || 1));
       await getDb().batch([
       getDb().prepare("UPDATE maintenance_plans SET last_completed_at=?, next_due_date=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=?")
         .bind(completed, next, id, organization.id),
       auditStatement(user.id, "complete", "maintenance_plan", id, "Bakım tamamlandı ve sonraki tarih hesaplandı.", organization.id, true),
     ]);
     } else {
+      let nextDue: unknown = current.next_due_date;
+      if (body.nextDueDate !== undefined) { try { nextDue = optionalCalendarDate(body.nextDueDate); } catch (error) { return NextResponse.json({ error: (error as Error).message }, { status: 400 }); } }
       const status = ["active", "paused", "completed"].includes(String(body.status)) ? String(body.status) : String(current.status);
       await getDb().batch([
       getDb().prepare("UPDATE maintenance_plans SET status=?, next_due_date=?, assigned_to=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=?")
-        .bind(status, body.nextDueDate ?? current.next_due_date, body.assignedTo ?? current.assigned_to, id, organization.id),
+        .bind(status, nextDue, body.assignedTo ?? current.assigned_to, id, organization.id),
       auditStatement(user.id, "update", "maintenance_plan", id, "Bakım planı güncellendi.", organization.id, true),
     ]);
     }
