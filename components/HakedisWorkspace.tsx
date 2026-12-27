@@ -449,8 +449,7 @@ export default function HakedisWorkspace() {
   return (
     <CorporateShell
       activeHref="/hakedis"
-      title="Hak Ediş & Yeşil Defter"
-      moduleBadge="Finans & Taahhüt"
+      title="Hak ediş"
       organizationName={data?.branding.legal_name || data?.organization.name}
     >
       <div className="hk-page">

@@ -88,14 +88,39 @@
  .service-detail-heading{flex-direction:column}
  .service-actions button,.service-actions .service-upload{flex:1 1 100%}
 }
-/* Yazdırma yalnız servis formu ekrandayken devreye girer. Stil dosyaları uygulama genelinde birlikte yüklendiği için
-   kural başka ekranların (hak ediş, raporlar) çıktısını etkilememelidir. */
-@page servis-formu{size:A4;margin:14mm}
+/* Servis formu gövdeye ayrı çizilir ve yalnız "Servis formu / PDF" ile hazırlanınca basılır. Stil dosyaları uygulama
+   genelinde birlikte yüklendiği için kural başka ekranların (hak ediş, raporlar) çıktısını etkilememelidir. */
+@page servis-formu{size:A4;margin:12mm}
 @media print{
- body:has(.service-print) *{visibility:hidden}
- body:has(.service-print) :is(.service-print,.service-print *){visibility:visible}
- .service-print{display:block;page:servis-formu;position:absolute;inset:0 auto auto 0;width:100%;background:#fff;color:#111;font-size:12pt}
- .service-print h1{font-size:20pt}.service-print .signature-view{border:0}
+ body:has(> .service-print) > :not(.service-print){display:none!important}
+ body:has(> .service-print){background:#fff}
+ body > .service-print{display:flex;flex-direction:column;page:servis-formu;min-height:268mm;color:#111;font-size:10pt;line-height:1.4}
+ .service-print header{display:flex;justify-content:space-between;align-items:center;gap:8mm;padding-bottom:4mm;border-bottom:1.5pt solid #0a172a}
+ .service-print header>div{display:flex;align-items:center;gap:4mm}
+ .service-print header>div>div{display:grid}
+ .service-print header img{max-width:38mm;max-height:18mm;object-fit:contain}
+ .service-print header b{font-size:13pt}.service-print header span{font-size:8.5pt;color:#333}
+ .service-print h1{margin:0;font-size:17pt;white-space:nowrap}
+ .service-print h2{margin:4mm 0 2mm;font-size:13pt}
+ .service-print h3{margin:0 0 1.5mm;font-size:10.5pt}
+ .service-print dl{display:grid;grid-template-columns:1fr 1fr;margin:0;border:.75pt solid #999}
+ .service-print dl div{display:flex;padding:1.6mm 2.5mm;border-bottom:.5pt solid #ccc}
+ .service-print dt{flex:0 0 22mm;color:#444}.service-print dd{margin:0;font-weight:600}
+ .service-print section{margin-top:4mm;padding:2.5mm;border:.75pt solid #999;break-inside:avoid}
+ .service-print section.grow{flex:1 1 auto;min-height:38mm}
+ .service-print section p{margin:0;white-space:pre-wrap}
+ .service-print .columns{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+ .service-print table{width:100%;border-collapse:collapse;font-size:9.5pt}
+ .service-print :is(th,td){padding:1mm;border-bottom:.5pt solid #ccc;text-align:left}
+ .service-print :is(th,td):last-child{text-align:right;white-space:nowrap}
+ .service-print ul{display:grid;grid-template-columns:1fr 1fr;gap:0 6mm;margin:1mm 0 0;padding:0;list-style:none;font-size:9.5pt}
+ .service-print li{display:flex;justify-content:space-between;gap:3mm;padding:.8mm 0;border-bottom:.5pt solid #ddd}
+ .service-print>p{margin:3mm 0 0}
+ .service-print footer{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-top:4mm;break-inside:avoid}
+ .service-print footer>div{display:flex;flex-direction:column;min-height:30mm;padding:2.5mm;border:.75pt solid #999}
+ .service-print footer b{margin-top:auto}
+ .service-print .signature-view{max-width:55mm;border:0}
+ .service-print>small{margin-top:3mm;color:#444;font-size:8pt}
 }
 .service-open-link{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:9px;background:var(--sv-navy-2);color:#fff!important;text-decoration:none!important;font-weight:650}
 .service-open-link:hover{background:#15304f}
@@ -146,7 +171,7 @@
 
 /* Kolay kullanım: filtre çipleri, zaman etiketi, sıradaki adım, paylaşım */
 .service-chips{display:flex;flex-wrap:wrap;gap:6px}
-.service-shell .service-chips button{min-height:40px;padding:6px 12px;border-radius:999px;background:#fff;color:var(--sv-ink);border:1px solid var(--sv-line);font-size:14px}
+.service-shell .service-chips button{min-height:44px;padding:6px 12px;border-radius:999px;background:#fff;color:var(--sv-ink);border:1px solid var(--sv-line);font-size:14px}
 .service-shell .service-chips button.on{background:var(--sv-navy-2);color:#fff;border-color:var(--sv-navy-2)}
 .service-chips b{font-weight:800;margin-left:2px}
 .service-item-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -208,3 +233,40 @@
 .service-glance div{background:rgb(244 247 250);border-radius:10px;padding:8px 12px}
 .service-glance dt{font-size:.75rem;color:rgb(84 99 118);margin:0}
 .service-glance dd{margin:2px 0 0;font-weight:700;color:rgb(16 32 51)}
+
+/* Teklif, ret, müşteri bilgisi ve müşteri sayfaları */
+.service-reject{margin:0 0 14px;padding:12px 14px;border:1px solid #e3a79a;border-radius:10px;background:#fff5f2;color:#7d2413}
+.service-reject p{margin:4px 0}.service-reject small{color:#7d2413}
+.service-contact{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+.service-contact a{display:inline-flex;align-items:center;min-height:44px}
+.service-priority{margin-left:8px;padding:2px 8px;border-radius:999px;background:#fde8e8;color:#8f1a1a;font-size:12px}
+.service-glance dd small{font-size:.75rem;font-weight:500;color:rgb(84 99 118)}
+.service-paymethod{max-width:260px}
+.service-quote-totals{display:grid;gap:4px;margin:4px 0;grid-column:1/-1;padding:12px 14px;border-radius:10px;background:#f4f7fb}
+.service-quote-totals div{display:flex;justify-content:space-between;gap:16px}
+.service-quote-totals dd{margin:0;font-variant-numeric:tabular-nums}
+.service-quote-totals div:last-child{padding-top:6px;border-top:1px solid var(--sv-line);font-weight:700}
+.service-shell fieldset{min-width:0;margin:0;padding:12px 14px;border:1px solid var(--sv-line);border-radius:10px}
+.service-shell legend{padding:0 6px;font-weight:700;font-size:14px}
+.service-shell .service-grid fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.service-shell .service-grid .service-vat{grid-template-columns:auto auto minmax(110px,160px);align-items:center;justify-content:start}
+.service-shell input[type=radio]{flex:none;width:22px;min-height:22px;height:22px;margin:0;accent-color:var(--sv-navy-2)}
+.service-shell input[type=checkbox]{flex:none}
+.service-newcustomer .checklist-check{grid-column:1/-1}
+.service-shell .service-primary{background:var(--sv-navy-2);color:#fff;border-color:var(--sv-navy-2)}
+.service-shell .service-danger-fill{border-color:#8f1a1a;background:#8f1a1a;color:#fff}
+.service-shell details>summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-height:44px;font-weight:650;cursor:pointer}
+.service-shell details>summary::before{content:"";flex:none;width:7px;height:7px;border-right:2px solid currentcolor;border-bottom:2px solid currentcolor;transform:rotate(-45deg)}
+.service-shell details[open]>summary::before{transform:rotate(45deg)}
+.service-shell details.service-card{margin-top:12px;padding:4px 18px}
+.service-shell details.service-card[open]{padding-bottom:18px}
+.service-customer{max-width:720px;min-height:100dvh}
+.service-customer-head{display:flex;align-items:center;gap:16px;margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--sv-line)}
+.service-customer-head img{max-width:120px;max-height:64px;object-fit:contain}
+.service-customer-head h1{margin:0;font-size:1.4rem}.service-customer-head p{margin:4px 0 0;color:var(--sv-muted)}
+.service-muted{color:var(--sv-muted);font-size:14px}
+.service-outcome{white-space:pre-wrap}
+.service-cash h1{margin:0 0 14px;font-size:1.6rem}
+.service-cash .service-card{margin:16px 0}
+.service-cash .service-card h2{margin-top:0;font-size:1.1rem}
+@media(max-width:760px){.service-shell .service-grid fieldset,.service-shell .service-grid .service-vat{grid-template-columns:minmax(0,1fr)}.service-shell details.service-card{padding-inline:14px}}

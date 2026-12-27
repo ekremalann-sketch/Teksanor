@@ -13,7 +13,7 @@ export type Task = { id: string; title: string; description?: string | null; dep
 export type WorkOrder = { id: string; order_number: string; title: string; description?: string | null; customer_name?: string | null; location?: string | null; department: string; order_type: "maintenance" | "repair" | "installation" | "inspection" | "other"; status: "open" | "assigned" | "in_progress" | "completed" | "cancelled"; priority: "low" | "normal" | "high" | "critical"; assigned_to?: string | null; scheduled_date?: string | null; completed_date?: string | null; estimated_hours?: number; notes?: string | null; created_at: string };
 export type FieldVisit = { id: string; visit_number: string; visitor_name: string; customer_name?: string | null; location: string; visit_date: string; visit_type: "inspection" | "installation" | "maintenance" | "support" | "audit" | "other"; status: "planned" | "completed" | "cancelled"; duration_hours?: number; findings?: string | null; actions_taken?: string | null; next_visit_date?: string | null; created_at: string };
 export type ProcurementRequest = { id: string; request_number: string; title: string; description?: string | null; department: string; requested_by?: string | null; supplier_name?: string | null; quantity: number; unit?: string; unit_price: number; total_price: number; currency: string; status: "draft" | "pending" | "approved" | "ordered" | "delivered" | "cancelled"; priority: "low" | "normal" | "high" | "critical"; required_date?: string | null; order_date?: string | null; delivery_date?: string | null; notes?: string | null; created_at: string };
-export type Customer = { id: string; name: string; company_name?: string | null; email?: string | null; phone?: string | null; address?: string | null; sector?: string | null; status: "lead" | "prospect" | "active" | "inactive"; total_value: number; notes?: string | null; created_at: string };
+export type Customer = { id: string; name: string; company_name?: string | null; email?: string | null; phone?: string | null; address?: string | null; sector?: string | null; status: "lead" | "prospect" | "active" | "inactive"; total_value: number; notes?: string | null; tax_number?: string | null; tax_office?: string | null; created_at: string };
 export type CustomerInteraction = { id: string; customer_id: string; interaction_type: "call" | "email" | "meeting" | "visit" | "proposal" | "other"; summary: string; outcome?: string | null; interaction_date: string; next_action?: string | null; next_action_date?: string | null; created_at: string };
 export type Employee = { id: string; full_name: string; title?: string | null; department: string; email?: string | null; phone?: string | null; start_date?: string | null; status: "active" | "on_leave" | "inactive"; employment_type: "full_time" | "part_time" | "contractor" | "intern"; notes?: string | null; created_at: string };
 export type Risk = { id: string; title: string; description?: string | null; department: string; category: "financial" | "operational" | "legal" | "technical" | "hr" | "other"; likelihood: "low" | "medium" | "high"; impact: "low" | "medium" | "high" | "critical"; status: "identified" | "mitigating" | "resolved" | "accepted"; owner_name?: string | null; mitigation_plan?: string | null; review_date?: string | null; created_at: string };
@@ -243,6 +243,23 @@ export function ProcurementView({ items, organizationId, onReload, notify, searc
 }
 
 /* ------------------------------------------------------------------ CRM ---- */
+/** Yeni müşteri ve düzenleme formunun ortak alanları. */
+function CustomerFields({ value }: { value?: Customer }) {
+  return <div className="form-grid">
+        <label><span>Müşteri adı</span><input name="name" required placeholder="Kişi veya firma adı" defaultValue={value?.name} /></label>
+        <label><span>Firma</span><input name="companyName" placeholder="Ticari unvan" defaultValue={value?.company_name ?? ""} /></label>
+        <label><span>E-posta</span><input name="email" type="email" defaultValue={value?.email ?? ""} /></label>
+        <label><span>Telefon</span><input name="phone" type="tel" defaultValue={value?.phone ?? ""} /></label>
+        <label><span>Sektör</span><input name="sector" placeholder="Örn. İnşaat" defaultValue={value?.sector ?? ""} /></label>
+        <label><span>Durum</span><select name="status" defaultValue={value?.status ?? "active"}><option value="lead">Aday</option><option value="prospect">Görüşülüyor</option><option value="active">Aktif müşteri</option><option value="inactive">Pasif</option></select></label>
+        <label><span>Toplam değer</span><div className="money-input"><input name="totalValue" type="number" min="0" step="0.01" placeholder="0" defaultValue={value?.total_value || ""} /><em>₺</em></div></label>
+        <label><span>Vergi / T.C. kimlik no</span><input name="taxNumber" inputMode="numeric" pattern="[0-9]{10,11}" title="10 haneli vergi veya 11 haneli T.C. kimlik numarası" defaultValue={value?.tax_number ?? ""} /></label>
+        <label><span>Vergi dairesi</span><input name="taxOffice" defaultValue={value?.tax_office ?? ""} /></label>
+        <label className="full"><span>Adres</span><input name="address" defaultValue={value?.address ?? ""} /></label>
+        <label className="full"><span>Not</span><textarea name="notes" rows={2} defaultValue={value?.notes ?? ""} /></label>
+      </div>;
+}
+
 export function CrmView({ items, organizationId, onReload, notify, search = "" }: ViewProps<Customer>) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -262,7 +279,7 @@ export function CrmView({ items, organizationId, onReload, notify, search = "" }
     setLoadingDetail(true);
     fetch(`/api/customers/${selected}`, { headers: { "X-Organization-Id": organizationId }, cache: "no-store" })
       .then((r) => r.ok ? r.json() : { interactions: [] })
-      .then((d: { interactions?: CustomerInteraction[] }) => { if (!cancelled) setInteractions(d.interactions ?? []); })
+      .then((d: { interactions?: CustomerInteraction[]; jobs?: typeof history.jobs; assets?: typeof history.assets }) => { if (!cancelled) { setInteractions(d.interactions ?? []); setHistory({ jobs: d.jobs ?? [], assets: d.assets ?? [] }); } })
       .finally(() => { if (!cancelled) setLoadingDetail(false); });
     return () => { cancelled = true; };
   }, [selected, organizationId]);
@@ -283,11 +300,18 @@ export function CrmView({ items, organizationId, onReload, notify, search = "" }
       setInteractions(d.interactions ?? []);
     } catch (e) { notify(e instanceof Error ? e.message : "Kaydedilemedi."); } finally { setSavingInteraction(false); }
   }
+  const [editOpen, setEditOpen] = useState(false);
+  const [history, setHistory] = useState<{ jobs: { id: string; order_number: string; title: string; stage_label: string; scheduled_date: string | null }[]; assets: { id: string; asset_code: string; name: string; location: string | null }[] }>({ jobs: [], assets: [] });
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!current) return; setSaving(true);
+    try { await api(`/api/customers/${current.id}`, organizationId, "PUT", Object.fromEntries(new FormData(event.currentTarget).entries())); setEditOpen(false); notify("Müşteri bilgileri güncellendi."); await onReload(); }
+    catch (e) { notify(e instanceof Error ? e.message : "Güncellenemedi."); } finally { setSaving(false); }
+  }
   async function remove(id: string) { if (!window.confirm("Bu müşteriyi silmek istediğinizden emin misiniz?")) return; try { await api(`/api/customers/${id}`, organizationId, "DELETE"); notify("Müşteri silindi."); if (selected === id) setSelected(null); await onReload(); } catch (e) { notify(e instanceof Error ? e.message : "Silinemedi."); } }
 
   return <>
     <PanelHead eyebrow="MÜŞTERİ YÖNETİMİ" title="Müşteri ilişkilerini ve görüşme geçmişini yönetin." text="Sol listeden bir müşteri seçin; sağda iletişim geçmişini ve görüşmeleri görün." count={`${items.length} müşteri`} action={<button className="panel-primary" onClick={() => setOpen(true)}><Plus size={17} /> Yeni müşteri</button>} />
-    {items.length ? <section style={{ display: "grid", gridTemplateColumns: "minmax(240px, 320px) 1fr", gap: 18, alignItems: "start" }}>
+    {items.length ? <section style={{ display: "grid", gap: 18, alignItems: "start" }} className="customer-layout">
       <div className="table-card" style={{ padding: 12 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>{filtered.map((c) => <button key={c.id} type="button" onClick={() => setSelected(c.id)} style={{ textAlign: "left", padding: "12px 14px", borderRadius: 12, border: c.id === selected ? "1px solid #2563eb" : "1px solid #e6ecf3", background: c.id === selected ? "#f2f7ff" : "#fff", cursor: "pointer" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><b style={{ fontSize: 14 }}>{c.name}</b><StatusBadge map={custStatus} value={c.status} /></div>
@@ -296,14 +320,17 @@ export function CrmView({ items, organizationId, onReload, notify, search = "" }
       </div>
       <div className="table-card">
         {current ? <>
-          <div className="table-heading"><div><h3>{current.name}</h3><p>{current.company_name || "—"} · {current.sector || "Sektör belirtilmedi"}</p></div><button className="outline-button" onClick={() => void remove(current.id)}><Trash2 size={15} /> Sil</button></div>
+          <div className="table-heading"><div><h3>{current.name}</h3><p>{current.company_name || "—"} · {current.sector || "Sektör belirtilmedi"}</p></div><span className="heading-actions"><button className="outline-button" onClick={() => setEditOpen(true)}>Düzenle</button><button className="outline-button" onClick={() => void remove(current.id)}><Trash2 size={15} /> Sil</button></span></div>
           <div className="company-info-grid" style={{ padding: "4px 0 16px" }}>
             <div><span>Durum</span><b>{custStatus[current.status]?.[2]}</b></div>
             <div><span>E-posta</span><b>{current.email || "—"}</b></div>
             <div><span>Telefon</span><b>{current.phone || "—"}</b></div>
             <div><span>Toplam değer</span><b>{fmtMoney(current.total_value)}</b></div>
             <div><span>Adres</span><b>{current.address || "—"}</b></div>
+            <div><span>Vergi no / dairesi</span><b>{[current.tax_number, current.tax_office].filter(Boolean).join(" · ") || "—"}</b></div>
           </div>
+          <div className="customer-history"><section><h3>Servis işleri</h3>{history.jobs.length ? <ul>{history.jobs.map((j) => <li key={j.id}><a href={`/servis?job=${encodeURIComponent(j.id)}`}>{j.order_number} · {j.title}</a><small>{[j.stage_label, fmtDate(j.scheduled_date ?? undefined)].filter((v) => v && v !== "—").join(" · ")}</small></li>)}</ul> : <p>Bu müşteriye bağlı servis işi yok.</p>}</section>
+            <section><h3>Ekipmanları</h3>{history.assets.length ? <ul>{history.assets.map((a) => <li key={a.id}><a href={`/servis?asset=${encodeURIComponent(a.id)}`}>{a.asset_code} · {a.name}</a>{a.location && <small>{a.location}</small>}</li>)}</ul> : <p>Bağlı ekipman yok. Ekipman kartından müşteri seçebilirsiniz.</p>}</section></div>
           <div className="table-heading" style={{ borderTop: "1px solid #eef2f7", paddingTop: 14 }}><div><h3 style={{ fontSize: 16 }}>Görüşme geçmişi</h3><p>Telefon, toplantı, teklif ve ziyaret kayıtları</p></div><button className="panel-primary" style={{ padding: "8px 14px" }} onClick={() => setInteractionOpen(true)}><Plus size={15} /> Görüşme ekle</button></div>
           {loadingDetail ? <div className="empty-state"><Loader2 className="spin" size={22} /><p>Yükleniyor...</p></div> : interactions.length ? <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>{interactions.map((i) => <div key={i.id} style={{ padding: "12px 14px", border: "1px solid #eef2f7", borderRadius: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><b>{interactionLabel[i.interaction_type]}</b><small style={{ color: "#6b7a8d" }}>{fmtDate(i.interaction_date)}</small></div>
@@ -315,18 +342,9 @@ export function CrmView({ items, organizationId, onReload, notify, search = "" }
       </div>
     </section> : <section className="table-card"><ModuleEmpty icon={Users2} title="Müşteri bulunmuyor" text="Yeni müşteri düğmesiyle ilk kaydı ekleyin." onAdd={() => setOpen(true)} addLabel="Yeni müşteri" /></section>}
     {open && <ModuleModal eyebrow="MÜŞTERİ" title="Yeni müşteri ekle" onClose={() => setOpen(false)} onSubmit={submit} saving={saving}>
-      <div className="form-grid">
-        <label><span>Müşteri adı</span><input name="name" required placeholder="Kişi adı" /></label>
-        <label><span>Firma</span><input name="companyName" placeholder="Firma adı" /></label>
-        <label><span>E-posta</span><input name="email" type="email" /></label>
-        <label><span>Telefon</span><input name="phone" type="tel" /></label>
-        <label><span>Sektör</span><input name="sector" placeholder="Örn. İnşaat" /></label>
-        <label><span>Durum</span><select name="status" defaultValue="lead"><option value="lead">Aday</option><option value="prospect">Görüşülüyor</option><option value="active">Aktif müşteri</option><option value="inactive">Pasif</option></select></label>
-        <label><span>Toplam değer</span><div className="money-input"><input name="totalValue" type="number" min="0" step="0.01" placeholder="0" /><em>₺</em></div></label>
-        <label className="full"><span>Adres</span><input name="address" /></label>
-        <label className="full"><span>Not</span><textarea name="notes" rows={2} /></label>
-      </div>
+      <CustomerFields />
     </ModuleModal>}
+    {editOpen && current && <ModuleModal eyebrow="MÜŞTERİ" title="Müşteri bilgilerini düzenle" onClose={() => setEditOpen(false)} onSubmit={saveEdit} saving={saving}><CustomerFields value={current} /></ModuleModal>}
     {interactionOpen && <ModuleModal eyebrow="GÖRÜŞME" title="Yeni görüşme kaydı" onClose={() => setInteractionOpen(false)} onSubmit={submitInteraction} saving={savingInteraction}>
       <div className="form-grid">
         <label><span>Tür</span><select name="interactionType" defaultValue="call"><option value="call">Telefon</option><option value="email">E-posta</option><option value="meeting">Toplantı</option><option value="visit">Ziyaret</option><option value="proposal">Teklif</option><option value="other">Diğer</option></select></label>

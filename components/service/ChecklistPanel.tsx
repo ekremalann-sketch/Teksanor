@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
+import {errorText} from "@/lib/format-tr";
 
 type Item={id:string;label:string;type:"check"|"text"|"number"|"choice";required:boolean;options?:string[];unit?:string};
 type JobChecklist={id:string;name:string;items:Item[];answers:Record<string,unknown>;version:number;completed_at:string|null;missing:string[]};
@@ -12,8 +13,8 @@ export function ChecklistPanel({jobId,organizationId,onChanged}:{jobId:string;or
  const headers={"Content-Type":"application/json","X-Organization-Id":organizationId};
  const apply=(d:Data)=>{setData(d);setDrafts(Object.fromEntries(d.checklists.map(c=>[c.id,{...c.answers}])));};
  const load=useCallback(async()=>{const r=await fetch(`/api/service/checklists?jobId=${encodeURIComponent(jobId)}`,{headers:{"X-Organization-Id":organizationId},cache:"no-store"});const d=await r.json();if(r.ok)return d as Data;throw new Error(d.error||"Formlar alınamadı.");},[jobId,organizationId]);
- useEffect(()=>{let alive=true;load().then(d=>{if(alive)apply(d);}).catch(e=>{if(alive)setMsg(String(e.message||e));});return()=>{alive=false;};},[load]);
- async function post(body:Record<string,unknown>,done:string){setBusy(true);setMsg("");try{const r=await fetch("/api/service/checklists",{method:"POST",headers,body:JSON.stringify({jobId,...body})});const d=await r.json();if(!r.ok)throw new Error(d.error);apply({...(data as Data),checklists:d.checklists});setMsg(done);onChanged?.();}catch(e){setMsg(e instanceof Error?e.message:"Kaydedilemedi.");if(String(e).includes("güncellendi"))apply(await load());}finally{setBusy(false);}}
+ useEffect(()=>{let alive=true;load().then(d=>{if(alive)apply(d);}).catch(e=>{if(alive)setMsg(errorText(e,"Saha formları alınamadı."));});return()=>{alive=false;};},[load]);
+ async function post(body:Record<string,unknown>,done:string){setBusy(true);setMsg("");try{const r=await fetch("/api/service/checklists",{method:"POST",headers,body:JSON.stringify({jobId,...body})});const d=await r.json();if(!r.ok)throw new Error(d.error);apply({...(data as Data),checklists:d.checklists});setMsg(done);onChanged?.();}catch(e){setMsg(errorText(e,"Form kaydedilemedi."));if(String(e).includes("güncellendi"))apply(await load());}finally{setBusy(false);}}
  if(!data)return <section className="checklist-panel" aria-label="Saha formları"><p role="status">{msg||"Saha formları yükleniyor…"}</p></section>;
  const editable=!data.locked&&(data.canWrite||data.manage);
  const set=(cid:string,iid:string,v:unknown)=>setDrafts(d=>({...d,[cid]:{...d[cid],[iid]:v}}));

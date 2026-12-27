@@ -74,7 +74,7 @@
 
 .cs-org-pill small {
   display: block;
-  font-size: 0.6875rem;
+  font-size: var(--ui-font-label);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--ui-gold-on-dark);
@@ -108,18 +108,18 @@
 
 .cs-nav-label {
   padding: 0 var(--ui-space-2) var(--ui-space-1);
-  font-size: 0.6875rem;
+  font-size: var(--ui-font-label);
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: color-mix(in srgb, var(--ui-paper) 55%, transparent);
+  color: color-mix(in srgb, var(--ui-paper) 72%, transparent);
 }
 
 .cs-nav-link {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 38px;
+  min-height: 44px;
   padding: 7px 10px;
   border-radius: 8px;
   text-decoration: none;
@@ -161,25 +161,13 @@
   gap: var(--ui-space-2);
 }
 
-.cs-sidebar-status {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  padding: 0 var(--ui-space-1);
-}
-
-.cs-sidebar-status svg {
-  color: var(--ui-gold-on-dark);
-  flex-shrink: 0;
-}
-
 .cs-sidebar-logout {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
-  min-height: 38px;
+  min-height: 44px;
   padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--ui-paper) 20%, transparent);
@@ -281,19 +269,6 @@
   text-overflow: ellipsis;
 }
 
-.cs-module-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: var(--ui-font-label);
-  font-weight: 700;
-  background: color-mix(in srgb, var(--ui-action) 10%, var(--ui-paper));
-  color: var(--ui-action);
-  border: 1px solid color-mix(in srgb, var(--ui-action) 22%, transparent);
-  white-space: nowrap;
-}
-
 .cs-topbar-right {
   display: flex;
   align-items: center;
@@ -301,59 +276,190 @@
   flex-shrink: 0;
 }
 
-.cs-switcher {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.cs-org-pill select {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--ui-paper) 28%, transparent);
+  background: var(--ui-brand);
+  color: var(--ui-paper);
+  font: inherit;
+  font-size: var(--ui-font-small);
 }
 
-.cs-switcher select {
-  min-height: 36px;
-  padding: 6px 12px;
+details.cs-nav-group {
+  display: block;
+}
+
+summary.cs-nav-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 var(--ui-space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.cs-nav-label::-webkit-details-marker {
+  display: none;
+}
+
+summary.cs-nav-label::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(45deg) translate(-2px, -2px);
+}
+
+details[open] > summary.cs-nav-label::after {
+  transform: rotate(225deg) translate(-2px, -2px);
+}
+
+.cs-pop {
+  position: relative;
+}
+
+.cs-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 8px;
   border: 1px solid var(--ui-line);
-  background: var(--ui-surface);
+  background: var(--ui-paper);
   color: var(--ui-text);
+  font: inherit;
   font-size: var(--ui-font-small);
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.cs-switcher select:hover {
+.cs-icon-btn:hover,
+.cs-icon-btn[aria-expanded="true"] {
   border-color: var(--ui-action);
-  background: var(--ui-paper);
-}
-
-.cs-topbar-link,
-.cs-logout-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-paper);
-  color: var(--ui-text);
-  text-decoration: none;
-  font-size: var(--ui-font-small);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
-}
-
-.cs-topbar-link:hover,
-.cs-logout-btn:hover:not(:disabled) {
-  border-color: var(--ui-action);
-  background: var(--ui-surface);
   color: var(--ui-action);
 }
 
-.cs-logout-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.cs-icon-btn em {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ui-danger);
+  color: var(--ui-paper);
+  font-size: var(--ui-font-label);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.cs-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(480px, calc(100dvh - 96px));
+  overflow-y: auto;
+  padding: var(--ui-space-2);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-paper);
+  color: var(--ui-text);
+  box-shadow: 0 16px 40px var(--ui-shadow);
+}
+
+.cs-popover > p {
+  margin: 0;
+  padding: var(--ui-space-3);
+  color: var(--ui-muted);
+  font-size: var(--ui-font-small);
+}
+
+.cs-popover ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cs-popover li a {
+  display: grid;
+  gap: 2px;
+  padding: var(--ui-space-3);
+  border-top: 1px solid var(--ui-line);
+  color: var(--ui-text);
+  font-size: var(--ui-font-small);
+  text-decoration: none;
+}
+
+.cs-popover li a:hover {
+  background: var(--ui-surface);
+}
+
+.cs-popover :is(span, small) {
+  color: var(--ui-muted);
+}
+
+.cs-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 var(--ui-space-3);
+}
+
+.cs-popover-head button {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-action);
+  font: inherit;
+  font-size: var(--ui-font-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cs-account {
+  width: 260px;
+}
+
+.cs-account-who {
+  display: grid;
+  gap: 2px;
+  padding: var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.cs-account > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--ui-space-3);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-font-small);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cs-account > :is(a, button):hover {
+  background: var(--ui-surface);
 }
 
 .cs-subtabs {
@@ -477,6 +583,19 @@
   right: max(24px, calc((100vw - 240px - 1248px) / 2));
 }
 
+@media (max-width: 640px) {
+  .cs-pop {
+    position: static;
+  }
+
+  .cs-popover {
+    top: calc(100% + 4px);
+    right: 16px;
+    left: 16px;
+    width: auto;
+  }
+}
+
 @media (max-width: 1023px) {
   .cs-shell {
     display: block;
@@ -513,24 +632,14 @@
     padding: var(--ui-space-4);
   }
 
-  .cs-module-badge {
+  .cs-breadcrumb-mid,
+  .cs-breadcrumb-sep.mid {
     display: none;
   }
 
   .cs-content .service-savebar {
     left: 16px;
     right: 16px;
-  }
-}
-
-@media (max-width: 640px) {
-  .cs-switcher {
-    display: none;
-  }
-
-  .cs-topbar-link span,
-  .cs-logout-btn span {
-    display: none;
   }
 }
 
@@ -541,8 +650,7 @@
 
   .cs-sidebar,
   .cs-nav-link,
-  .cs-subtab,
-  .cs-switcher select {
+  .cs-subtab {
     transition: none;
   }
 }

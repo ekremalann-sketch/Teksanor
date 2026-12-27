@@ -1,3 +1,4 @@
+import { internationalPhone } from "./phone";
 import { stepFor, TECHNICAL_SERVICE_FLOW } from "./flow-definition";
 // Servis masası ve "Bugün" kartı için ortak, saf yardımcılar (sunucu bağımlılığı yok; test edilir).
 // Amaç: kullanıcı ne yapacağını düşünmesin — iş listesi önceliğe göre sıralanır ve her işin
@@ -52,12 +53,12 @@ export function nextStep(stage: string, manage: boolean): NextStep {
 }
 
 /** Onay bağlantısını telefondan tek dokunuşla göndermek için WhatsApp ve e-posta adresleri (ücretsiz, hesap gerektirmez). */
-export function shareLinks(link: string, company: string, title: string, purpose: "quote" | "completion") {
+export function shareLinks(link: string, company: string, title: string, purpose: "quote" | "completion", contact: { phone?: string | null; email?: string | null } = {}) {
   const subject = purpose === "quote" ? `${company} · teklif onayı: ${title}` : `${company} · iş raporu onayı: ${title}`;
   const body = `Merhaba, ${purpose === "quote" ? "teklifimizi" : "yaptığımız işin raporunu"} aşağıdaki bağlantıdan inceleyip onaylayabilirsiniz:\n${link}`;
   return {
-    whatsapp: `https://wa.me/?text=${encodeURIComponent(body)}`,
-    email: `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    whatsapp: `https://wa.me/${internationalPhone(contact.phone) ?? ""}?text=${encodeURIComponent(body)}`,
+    email: `mailto:${contact.email ? encodeURIComponent(contact.email.trim()).replace(/%40/g, "@") : ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
     text: body,
   };
 }

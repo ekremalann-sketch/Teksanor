@@ -2,6 +2,8 @@
 
 import { safeWorkspacePath } from "@/lib/workspace-navigation";
 import { signOut } from "@/lib/org-client";
+import CorporateShell from "@/components/CorporateShell";
+import { PasswordCard } from "@/components/shell/PasswordCard";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, Copy, Download, KeyRound, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
@@ -22,6 +24,12 @@ type Status = {
 function returnTarget() {
   if (typeof window === "undefined") return "/panel";
   return safeWorkspacePath(new URLSearchParams(window.location.search).get("returnTo"));
+}
+
+/** Dönüş bağlantısında gelinen ekranın adı yazar. */
+function returnLabel(path: string) {
+  const names: [string, string][] = [["/servis/plan", "Planlamaya"], ["/servis/stok", "Stok ekranına"], ["/servis/kasa", "Kasaya"], ["/servis", "Servis masasına"], ["/hakedis", "Hak edişe"], ["/muhasebe", "Muhasebeye"], ["/birimler", "Birim süreçlerine"], ["/kullanicilar", "Kullanıcılara"], ["/veri-yonetimi", "Veri yönetimine"]];
+  return `${names.find(([prefix]) => path.startsWith(prefix))?.[1] ?? "Panele"} dön`;
 }
 
 function formatDate(value: string | null) {
@@ -147,11 +155,11 @@ export default function AccountSecurityPage() {
   const showSetup = !!status && !status.enabled && status.keyConfigured;
   const target = returnTarget();
 
-  if (status?.passwordOnly) return <main className="account-security-page"><section className="account-security-card"><div className="security-title"><ShieldCheck size={30}/><h1>Hesap güvenliği</h1></div><p>Bu sunucuda iki aşamalı doğrulama yönetici tarafından geçici olarak kapatıldı; girişte yalnız kullanıcı adı ve parola istenir. Güçlü ve başka yerde kullanmadığınız bir parola seçin. Giriş denemeleri sınırlıdır ve 30 dakika işlem yapılmazsa oturum kapanır.</p><a className="panel-primary" href={target}>Panele dön</a><button className="outline-button" onClick={() => void logout()}>Çıkış yap ve yeniden giriş yap</button></section></main>;
+  if (status?.passwordOnly) return <CorporateShell activeHref="/hesap-guvenligi" title="Hesap güvenliği"><main className="account-security-page"><section className="account-security-card"><div className="security-title"><ShieldCheck size={30}/><h1>Hesap güvenliği</h1></div><p>Bu sunucuda iki aşamalı doğrulama yönetici tarafından geçici olarak kapatıldı; girişte yalnız kullanıcı adı ve parola istenir. Güçlü ve başka yerde kullanmadığınız bir parola seçin. Giriş denemeleri sınırlıdır ve 30 dakika işlem yapılmazsa oturum kapanır.</p><a className="panel-primary" href={target}>Panele dön</a><button className="outline-button" onClick={() => void logout()}>Çıkış yap ve yeniden giriş yap</button></section><PasswordCard /></main></CorporateShell>;
 
-  return <main className="account-security-page">
+  return <CorporateShell activeHref="/hesap-guvenligi" title="Hesap güvenliği"><main className="account-security-page">
     <section className="account-security-card">
-      {panelOpen && !recoveryCodes.length && <a className="security-back" href={target}><ArrowLeft size={18} /> Panele dön</a>}
+      {panelOpen && !recoveryCodes.length && <a className="security-back" href={target}><ArrowLeft size={18} /> {returnLabel(target)}</a>}
       <div className="security-title"><ShieldCheck size={30} /><span><small>HESAP GÜVENLİĞİ</small><h1>İki aşamalı doğrulama</h1></span></div>
 
       {!status && !error && <p className="security-muted">Hesap güvenliği kontrol ediliyor…</p>}
@@ -193,7 +201,7 @@ export default function AccountSecurityPage() {
         <div className="security-actions">
           <button type="button" className="outline-button" onClick={downloadCodes}><Download size={16} /> İndir (.txt)</button>
           <button type="button" className="outline-button" onClick={() => void navigator.clipboard.writeText(recoveryCodes.join("\n"))}><Copy size={16} /> Kopyala</button>
-          <button type="button" className="panel-primary" onClick={() => location.replace(target)}>Kaydettim, panele geç</button>
+          <button type="button" className="panel-primary" onClick={() => location.replace(target)}>Kaydettim, devam et</button>
         </div>
       </div>}
 
@@ -219,5 +227,6 @@ export default function AccountSecurityPage() {
 
       <p className="security-muted">Kodlar e-posta veya SMS ile gelmez. Telefonun tarih ve saati otomatik olmalıdır. Teksanor sizden anahtarı veya anlık kodu asla istemez.</p>
     </section>
-  </main>;
+    {panelOpen && <PasswordCard />}
+  </main></CorporateShell>;
 }

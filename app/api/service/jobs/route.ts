@@ -19,6 +19,8 @@ import {nextNumberStatement,ORDER_NUMBER_SQL,orderYear} from "@/lib/service-numb
 import {isFieldStaff} from "@/lib/service-staff";
 import {planAdvanceStatements} from "@/lib/maintenance-jobs";
 import {optionalCalendarDate} from "@/lib/dates";
+import {serviceSettings} from "@/lib/service-settings";
+import {paymentMethod} from "@/lib/service-payments";
 import {cleanChannel,cleanPriority} from "@/lib/service-intake";
 const txt=(v:unknown,max=1000)=>String(v??"").trim().slice(0,max);
 export async function GET(request:Request){return handle(request);}
@@ -98,7 +100,7 @@ async function handle(request:Request){
    const qrAsset=assetId?await db.prepare("SELECT a.id,a.name,a.asset_code,a.category,a.brand,a.model,a.location,c.name AS customer_name FROM assets a LEFT JOIN customers c ON c.id=a.customer_id AND c.organization_id=a.organization_id WHERE a.id=? AND a.organization_id=?").bind(assetId,organization.id).first():null;
    await recordRead(user.id,organization.id,"service-jobs:list");
    const stageLabels={...Object.fromEntries((custom.extra??[]).map(e=>[e.key,e.label])),...(custom.labels??{})};
-   return NextResponse.json({flow,stageLabels,jobs:jobs.results,assets:assets.results,members,qrAsset,manage,canWrite,userId:user.id,organization:{id:organization.id,name:organization.name}});
+   return NextResponse.json({flow,stageLabels,jobs:jobs.results,assets:assets.results,members,qrAsset,manage,canWrite,settings:await serviceSettings(organization.id),userId:user.id,organization:{id:organization.id,name:organization.name}});
   }
   const b=await request.json() as Record<string,unknown>;
   if(b.action==="create"){
@@ -312,7 +314,7 @@ async function handle(request:Request){
     WHERE id=? AND organization_id=? AND version=? RETURNING version`).bind(stage,outcome,...values,quoteChanged?1:0,vat?.mode??null,quoteChanged?1:0,vat?.rate??null,stage==="completed"&&stage!==job.stage?1:0,id,organization.id,job.version),
    // Toplam alanından girilen tahsilat artışı da ayrı bir tahsilat hareketi olarak kaydedilir.
    ...(values[4]>Number(job.paid_cents)?[db.prepare(`INSERT INTO service_payments(id,organization_id,job_id,kind,amount_cents,method,reason,request_id,actor_id)
-    SELECT ?,?,?,'payment',?,'diger','',?,? WHERE changes()>0`).bind(createId("pay"),organization.id,id,values[4]-Number(job.paid_cents),createId("legacy-pay"),user.id)]:[]),
+    SELECT ?,?,?,'payment',?,?,'',?,? WHERE changes()>0`).bind(createId("pay"),organization.id,id,values[4]-Number(job.paid_cents),paymentMethod(b.paidMethod)??"diger",createId("legacy-pay"),user.id)]:[]),
    auditStatement(user.id,"update","service_job",id,`Servis durumu: ${stage}`,organization.id,true),
    ...cancelNotice,
    db.prepare("UPDATE work_orders SET status=?,notes=?,completed_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=? AND changes()>0").bind(["completed","accepted","collected"].includes(stage)?"completed":stage==="cancelled"?"cancelled":stage==="in_progress"?"in_progress":"open",outcome,["completed","accepted","collected"].includes(stage)?todayTr():null,id,organization.id),

@@ -35,9 +35,12 @@ test("yeni firma yalnız şablonunun modüllerini görür", () => {
   assert.ok(!menu.otherModules("Teknik servis", (id) => id !== "company").includes("company"));
 });
 
-test("Dashboard menüyü bu tek kaynaktan çiziyor", () => {
+test("Panel ve ortak kabuk menüyü bu tek kaynaktan çiziyor", () => {
   const src = readFileSync(new URL("../components/Dashboard.tsx", import.meta.url), "utf8");
+  const navigation = readFileSync(new URL("../lib/navigation.ts", import.meta.url), "utf8");
   assert.match(src, /mainMenu\(canSee\)/);
-  assert.match(src, /otherModules\(data\.profile\?\.sector, canSee\)/);
+  assert.match(navigation, /mainMenu\(can\)/);
+  assert.match(navigation, /otherModules\(c\.sector, can\)/);
+  assert.doesNotMatch(src, /<nav className="sidebar-nav"/);
   assert.doesNotMatch(src, /label: "Ekipman ve bakım"/);
 });

@@ -67,7 +67,7 @@ export default function DepartmentsPage() {
       : view === "rapor"
         ? <ReportView onOpen={open} onBack={() => open("")} />
         : <Overview onOpen={open} onNetwork={showNetwork} onReport={() => showView("rapor")} />;
-  return <CorporateShell activeHref="/birimler" title={title} moduleBadge="Departmanlar">{content}</CorporateShell>;
+  return <CorporateShell activeHref="/birimler" title={title} moduleBadge="Birim süreçleri">{content}</CorporateShell>;
 }
 
 function Overview({ onOpen, onNetwork, onReport }: { onOpen: (slug: string) => void; onNetwork: () => void; onReport: () => void }) {

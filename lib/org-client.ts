@@ -39,7 +39,7 @@ export async function organizationFetch(path: string, init: RequestInit = {}, or
 export async function signOut(redirect = "/giris") {
   try { await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }); } catch { /* ağ hatasında da yerel iz temizlenir */ }
   forgetOrganization();
-  try { sessionStorage.removeItem("teksanor_home_applied"); localStorage.removeItem("teksanor_last_activity"); } catch { /* yoksay */ }
+  try { sessionStorage.removeItem("teksanor_home_applied"); sessionStorage.removeItem("teksanor_shell"); localStorage.removeItem("teksanor_last_activity"); } catch { /* yoksay */ }
   try { clearDrafts(localStorage); clearQueues(localStorage); } catch { /* storage unavailable */ }
   location.replace(redirect);
 }

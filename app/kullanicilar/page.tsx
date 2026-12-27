@@ -1,12 +1,14 @@
 "use client";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type FormEvent } from "react";
+import { errorText } from "@/lib/format-tr";
 import { KeyRound, Search, ShieldCheck, UserCheck, UserX, Users } from "lucide-react";
 import CorporateShell from "@/components/CorporateShell";
 import { goToLogin } from "@/lib/workspace-navigation";
 import { organizationFetch, rememberOrganization, storedOrganization } from "@/lib/org-client";
+import { UserFields } from "@/components/shared/UserFields";
 import { accessRules, type AccessProfile } from "@/lib/access-rules";
 
-type Member = { id: string; username: string; full_name: string; role: string; active: number; access_profile?: string | null; job_role?: string | null; department?: string | null };
+type Member = { id: string; username: string; full_name: string; role: string; active: number; access_profile?: string | null; job_role?: string | null; department?: string | null; field?: boolean };
 type Filter = "all" | "active" | "closed";
 type Pending = { member: Member; kind: "toggle" | "reset" } | null;
 
@@ -28,6 +30,27 @@ export default function UsersAccessPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [temporary, setTemporary] = useState<{ name: string; password: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  async function patch(member: Member, body: Record<string, unknown>, done: string) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await organizationFetch(`/api/users/${encodeURIComponent(member.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, storedOrganization());
+      const result = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "İşlem tamamlanamadı.");
+      setNotice(done); await load();
+    } catch (reason) { setError(errorText(reason, "İşlem tamamlanamadı.")); } finally { setBusy(false); }
+  }
+  async function addUser(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await organizationFetch("/api/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields) }, storedOrganization());
+      const result = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Kullanıcı eklenemedi.");
+      setAdding(false); setNotice(`${fields.fullName} eklendi. Kullanıcı adı: ${fields.username}`); await load();
+    } catch (reason) { setError(errorText(reason, "Kullanıcı eklenemedi.")); } finally { setBusy(false); }
+  }
   const deferredQuery = useDeferredValue(query);
 
   async function load() {
@@ -64,11 +87,14 @@ export default function UsersAccessPage() {
     } finally { setBusy(false); }
   }
 
-  return <CorporateShell activeHref="/kullanicilar" title="Kullanıcılar & Yetki" moduleBadge="Yönetim & Uyum">
+  return <CorporateShell activeHref="/kullanicilar" title="Kullanıcılar ve yetki">
     <main className="users-page">
       <header className="users-header">
         <div><span className="users-kicker">YÖNETİM</span><h1>Kullanıcı erişimleri</h1><p>Ekip hesaplarını, rollerini ve erişim durumlarını yönetin. Kayıtlar silinmez; kapatılan erişim yeniden açılabilir.</p></div>
+        <button type="button" className="users-add" onClick={() => { setAdding((value) => !value); setError(""); }}>{adding ? "Vazgeç" : "Kullanıcı ekle"}</button>
       </header>
+
+    {adding && <form className="users-card users-new" onSubmit={(event) => void addUser(event)}><h2>Yeni kullanıcı</h2><UserFields /><button className="users-add" disabled={busy}>{busy ? "Ekleniyor…" : "Kullanıcıyı ekle"}</button></form>}
 
     <section className="users-stats" aria-label="Özet">
       <article><Users size={19} /><b>{counts.all}</b><span>Toplam kullanıcı</span></article>
@@ -79,8 +105,8 @@ export default function UsersAccessPage() {
     <section className="users-card">
       <div className="users-toolbar">
         <label className="users-search"><Search size={16} /><span className="sr-only">Kullanıcı ara</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Ad, kullanıcı adı, birim veya rol ara" /></label>
-        <div className="users-filter" role="tablist" aria-label="Durum">
-          {([["all", "Tümü"], ["active", "Açık"], ["closed", "Kapalı"]] as [Filter, string][]).map(([key, label]) => <button key={key} type="button" role="tab" aria-selected={filter === key} className={filter === key ? "active" : ""} onClick={() => setFilter(key)}>{label} <em>{counts[key]}</em></button>)}
+        <div className="users-filter" role="group" aria-label="Durum">
+          {([["all", "Tümü"], ["active", "Açık"], ["closed", "Kapalı"]] as [Filter, string][]).map(([key, label]) => <button key={key} type="button" aria-pressed={filter === key} className={filter === key ? "active" : ""} onClick={() => setFilter(key)}>{label} <em>{counts[key]}</em></button>)}
         </div>
       </div>
 
@@ -96,6 +122,7 @@ export default function UsersAccessPage() {
               <span className="users-avatar" aria-hidden="true">{initials(member.full_name)}</span>
               <span className="users-name"><b>{member.full_name}{self && <em> (siz)</em>}</b><small>{member.username}</small></span>
               <span className="users-role"><b>{profileLabel(member)}</b><small>{[member.department, member.job_role && member.job_role !== member.access_profile ? member.job_role : null].filter(Boolean).join(" · ") || "Birim atanmadı"}</small></span>
+              <label className="users-field"><input type="checkbox" checked={!!member.field} disabled={busy || !member.active} onChange={(event) => void patch(member, { action: "field-staff", field: event.target.checked }, `${member.full_name} ${event.target.checked ? "saha ekibine eklendi" : "saha ekibinden çıkarıldı"}.`)} />Saha ekibi</label>
               <span className={`users-state ${member.active ? "on" : "off"}`}>{member.active ? "Açık" : "Kapalı"}</span>
               <span className="users-actions">
                 {!!member.active && <button type="button" className="ghost" disabled={busy} onClick={() => { setPending({ member, kind: "reset" }); setPassword(""); }}>Parola sıfırla</button>}

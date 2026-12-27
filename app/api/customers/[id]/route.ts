@@ -1,6 +1,7 @@
 import {recordRead} from "@/lib/read-audit";
 import { NextResponse } from "next/server";
-import { errorStatus } from "@/lib/access";
+import { canView, errorStatus, getMemberAccess } from "@/lib/access";
+import { loadFlow } from "@/lib/flow-store";
 import { getCurrentUser } from "@/lib/auth";
 import { auditStatement, getDb } from "@/lib/db";
 import { requireOrganization } from "@/lib/tenancy";
@@ -22,7 +23,14 @@ export async function GET(request: Request, routeContext: { params: Promise<{ id
       "SELECT * FROM customer_interactions WHERE customer_id = ? AND organization_id = ? ORDER BY interaction_date DESC, created_at DESC")
       .bind(id, context.organization.id).all();
     await recordRead(user.id,context.organization.id,`customers:${id}`);
-    return NextResponse.json({ customer, interactions: interactions.results });
+    // Müşteri kartında servis geçmişi ve cihaz parkı; servis işleri yalnız iş emri görebilen role döner.
+    const access = await getMemberAccess(user, context.organization);
+    const seesJobs = ["owner", "company_admin", "ceo", "manager"].includes(access.profile);
+    const jobs = seesJobs ? (await getDb().prepare(`SELECT s.id, w.order_number, w.title, s.stage, w.scheduled_date FROM service_jobs s JOIN work_orders w ON w.id = s.id
+      WHERE s.customer_id = ? AND s.organization_id = ? ORDER BY w.created_at DESC LIMIT 50`).bind(id, context.organization.id).all<{ stage: string }>()).results : [];
+    const labels = seesJobs && jobs.length ? Object.fromEntries((await loadFlow(getDb(), context.organization.id)).stages.map((stage) => [stage.key, stage.label])) : {};
+    const assets = canView(access, "assets") ? (await getDb().prepare("SELECT id, asset_code, name, location FROM assets WHERE customer_id = ? AND organization_id = ? ORDER BY name LIMIT 100").bind(id, context.organization.id).all()).results : [];
+    return NextResponse.json({ customer, interactions: interactions.results, jobs: jobs.map((job) => ({ ...job, stage_label: labels[job.stage] ?? job.stage })), assets });
   } catch (error) {
     return NextResponse.json({ error: "Müşteri alınamadı." }, { status: 403 });
   }

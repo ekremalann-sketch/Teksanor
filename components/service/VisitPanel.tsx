@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { errorText, formatDateTr } from "@/lib/format-tr";
 
 type Visit = { id: string; scheduled_date: string; assigned_name: string; status: string; note: string };
 type Props = {
  jobId: string; organizationId: string; version: number; stage: string; manage: boolean; canWrite: boolean;
- members: { id: string; full_name: string }[];
+ members: { id: string; full_name: string; field?: boolean }[];
  onChanged: () => Promise<void>;
 };
 const labels: Record<string, string> = {
@@ -28,7 +29,7 @@ export function VisitPanel({ jobId, organizationId, version, stage, manage, canW
    const result = await response.json();
    if (!response.ok) throw new Error(result.error || "Ziyaretler alınamadı.");
    if (!controller.signal.aborted) setVisits(result.visits);
-  }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
+  }).catch(error => { if (!controller.signal.aborted) setMessage(errorText(error, "Ziyaretler alınamadı.")); });
   return () => controller.abort();
  }, [jobId, organizationId, version, refresh]);
 
@@ -49,7 +50,7 @@ export function VisitPanel({ jobId, organizationId, version, stage, manage, canW
    setMessage("Ziyaret kaydedildi.");
    await onChanged();
   } catch (error) {
-   setMessage(error instanceof Error ? error.message : "Ziyaret kaydedilemedi.");
+   setMessage(errorText(error, "Ziyaret kaydedilemedi."));
   } finally { setBusy(false); }
  }
 
@@ -57,7 +58,7 @@ export function VisitPanel({ jobId, organizationId, version, stage, manage, canW
   <summary>Ziyaretler {visits ? `(${visits.length})` : ""}</summary>
   {visits?.length === 0 && <p>Bu iş için henüz ayrı ziyaret kaydı yok.</p>}
   {visits?.map(visit => <article key={visit.id}>
-   <h4>{visit.scheduled_date} · {visit.assigned_name}</h4>
+   <h4>{formatDateTr(visit.scheduled_date)} · {visit.assigned_name}</h4>
    <p>{labels[visit.status] ?? visit.status}{visit.note && <> · {visit.note}</>}</p>
    {visit.status === "planned" && mayClose && <form className="service-grid" onSubmit={event => void submit(event, "visit-close", visit.id)}>
     <label>Sonuç <select name="status" required defaultValue="">
@@ -74,7 +75,7 @@ export function VisitPanel({ jobId, organizationId, version, stage, manage, canW
     <label>Ziyaret tarihi <input type="date" name="scheduledDate" required /></label>
     <label>Teknisyen <select name="assignedUserId" required defaultValue="">
      <option value="" disabled>Teknisyen seçin</option>
-     {members.map(member => <option key={member.id} value={member.id}>{member.full_name}</option>)}
+     {(members.some(member => member.field) ? members.filter(member => member.field) : members).map(member => <option key={member.id} value={member.id}>{member.full_name}</option>)}
     </select></label>
     <button disabled={busy}>Yeni ziyaret planla</button>
    </form>}

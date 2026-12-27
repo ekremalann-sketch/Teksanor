@@ -15,7 +15,11 @@ test("corporate-shell.css ham hex renk kodu içermez, yalnız tasarım belirteç
 });
 
 test("CorporateShell tüm modül gruplarını, organizationId korumasını ve Escape kapanışını içerir", () => {
-  const src = read("../components/CorporateShell.tsx");
+  // Menü tek kaynaktan gelir (lib/navigation.ts); kabuk onu çizer ve kendi listesini tutmaz.
+  const shell = read("../components/CorporateShell.tsx");
+  assert.match(shell, /navigationFor\(/);
+  assert.doesNotMatch(shell, /href: "\/servis"/);
+  const src = shell + read("../lib/navigation.ts");
   for (const label of ["Ana Çalışma Alanı", "Servis Alt Modülleri", "Yönetim & Uyum"]) {
     assert.ok(src.includes(label), `Eksik menü grubu: ${label}`);
   }
@@ -53,6 +57,9 @@ test("Tüm iç çalışma alanı sayfaları CorporateShell kabuğu ile sarılıd
     "../app/birimler/page.tsx",
     "../app/kullanicilar/page.tsx",
     "../app/veri-yonetimi/client.tsx",
+    "../app/muhasebe/muhasebe-client.tsx",
+    "../app/hesap-guvenligi/page.tsx",
+    "../components/Dashboard.tsx",
   ];
   for (const file of targets) {
     const src = read(file);

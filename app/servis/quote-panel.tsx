@@ -2,7 +2,11 @@
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import type {QuoteLine} from "@/lib/service-quotes";
 
-type Revision = {revision:number; lines:QuoteLine[]; reason:string; total_cents:number};
+import {invoiceTotals,VAT_RATES,type VatMode} from "@/lib/einvoice";
+import {errorText,formatDateTr,todayTr} from "@/lib/format-tr";
+
+type Revision = {revision:number; lines:QuoteLine[]; reason:string; total_cents:number; vat_mode:VatMode|null; vat_rate:number|null; net_cents:number|null; vat_cents:number|null; valid_until:string|null};
+export type QuoteVat={vatMode:VatMode;vatRate:number;validUntil:string|null};
 const blank = {kind:"item" as const,label:"",quantity:1,unitCents:0};
 const money = (cents:number) => (cents/100).toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
 
@@ -10,23 +14,28 @@ export function QuoteLines({lines}:{lines:QuoteLine[]}){
  return <ul>{lines.map((line,i)=><li key={i}>{line.kind==="labor"?"İşçilik · ":""}{line.label} · {line.quantity} × {money(line.unitCents)}</li>)}</ul>;
 }
 
-export function QuotePanel({editable,busy,history,save,startOpen=false}:{
- editable:boolean;busy:boolean;startOpen?:boolean;history:()=>Promise<{history:Revision[]}>;
- save:(lines:QuoteLine[],reason:string)=>Promise<unknown>;
+export function QuotePanel({editable,busy,history,save,startOpen=false,rejected=false}:{
+ editable:boolean;busy:boolean;startOpen?:boolean;rejected?:boolean;history:()=>Promise<{history:Revision[]}>;
+ save:(lines:QuoteLine[],reason:string,vat:QuoteVat)=>Promise<unknown>;
 }){
  const [lines,setLines]=useState<QuoteLine[]>([blank]);
  const [reason,setReason]=useState("");
+ // KDV seçimi önceden işaretlenmez: teklif veren kişi bilerek seçer. Revizyonda önceki seçim gelir.
+ const [mode,setMode]=useState<VatMode|"">(""),[rate,setRate]=useState(20),[validUntil,setValidUntil]=useState("");
  const [revisions,setRevisions]=useState<Revision[]|null>(null);
  const [error,setError]=useState("");
  const update=(index:number,patch:Partial<QuoteLine>)=>setLines(rows=>rows.map((row,i)=>i===index?{...row,...patch}:row));
  async function load(){
-  try{setError("");const result=await history();setRevisions(result.history);if(result.history[0])setLines(result.history[0].lines);}
-  catch(e){setError(e instanceof Error?e.message:"Teklifler yüklenemedi.");}
+  try{setError("");const result=await history();setRevisions(result.history);const last=result.history[0];if(last){setLines(last.lines);if(last.vat_mode)setMode(last.vat_mode);if(last.vat_rate!==null)setRate(last.vat_rate);if(last.valid_until&&last.valid_until>=todayTr())setValidUntil(last.valid_until);}}
+  catch(e){setError(errorText(e,"Teklifler yüklenemedi."));}
  }
  // Sıradaki adım "teklif kalemlerini girin" ise bölüm açık gelir; kullanıcı kapalı bölümü aramaz.
  const box=useRef<HTMLDetailsElement>(null);
  useEffect(()=>{if(startOpen&&box.current&&!box.current.open)box.current.open=true;},[startOpen]);
- function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();void save(lines,reason);}
+ function submit(event:FormEvent<HTMLFormElement>){event.preventDefault();if(mode)void save(lines,reason,{vatMode:mode,vatRate:rate,validUntil:validUntil||null});}
+ const sum=lines.reduce((total,line)=>total+line.quantity*line.unitCents,0);
+ const totals=mode&&Number.isSafeInteger(sum)&&sum>=0?invoiceTotals(sum,rate,0,mode):null;
+ const needsReason=Boolean(revisions?.length);
  return <details ref={box} onToggle={e=>{if(e.currentTarget.open&&!revisions)void load();}}>
   <summary>Teklif kalemleri ve sürümleri</summary>
   {error&&<p role="alert">{error}</p>}
@@ -40,9 +49,16 @@ export function QuotePanel({editable,busy,history,save,startOpen=false}:{
     <button type="button" disabled={lines.length===1} onClick={()=>setLines(rows=>rows.filter((_,j)=>i!==j))}>Kalemi kaldır</button>
    </fieldset>)}
    <button type="button" disabled={busy||lines.length>=100} onClick={()=>setLines(rows=>[...rows,blank])}>Kalem ekle</button>
-   <label>Revizyon gerekçesi<input maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-   <button disabled={busy}>Teklif sürümünü kaydet</button>
+   <fieldset className="service-wide service-vat" disabled={busy}><legend>Bu fiyatlara KDV dahil mi?</legend>
+    <label className="checklist-check"><input type="radio" name="vatMode" required checked={mode==="exclusive"} onChange={()=>setMode("exclusive")}/>KDV hariç, ayrıca eklenir</label>
+    <label className="checklist-check"><input type="radio" name="vatMode" required checked={mode==="inclusive"} onChange={()=>setMode("inclusive")}/>KDV dahil</label>
+    <label>KDV oranı<select value={rate} onChange={e=>setRate(Number(e.target.value))}>{[...VAT_RATES].reverse().map(value=><option key={value} value={value}>%{value}</option>)}</select></label>
+   </fieldset>
+   <label>Teklif geçerlilik tarihi (isteğe bağlı)<input type="date" min={todayTr()} value={validUntil} onChange={e=>setValidUntil(e.target.value)}/></label>
+   {totals?<dl className="service-quote-totals"><div><dt>Ara toplam (KDV hariç)</dt><dd>{money(totals.netCents)}</dd></div><div><dt>KDV (%{rate})</dt><dd>{money(totals.vatCents)}</dd></div><div><dt>Müşterinin ödeyeceği</dt><dd>{money(totals.grossCents)}</dd></div></dl>:<p className="service-muted">Toplamı görmek için KDV seçimini yapın.</p>}
+   {needsReason&&<label className="service-wide">Revizyon gerekçesi<input required maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder={rejected?"Müşterinin ret gerekçesine göre ne değişti?":""}/></label>}
+   <button className="service-wide service-primary" disabled={busy||!mode}>{needsReason?"Yeni teklif sürümünü kaydet":"Teklifi kaydet"}</button>
   </form>}
-  {revisions?.map(row=><section key={row.revision}><h3>Sürüm {row.revision} · {money(row.total_cents)}</h3><QuoteLines lines={row.lines}/>{row.reason&&<p>{row.reason}</p>}</section>)}
+  {revisions?.map(row=><section key={row.revision}><h3>Sürüm {row.revision} · {money(row.total_cents)}</h3><QuoteLines lines={row.lines}/><p className="service-muted">{row.vat_mode?`Kalemler KDV ${row.vat_mode==="exclusive"?"hariç":"dahil"} · KDV %${row.vat_rate}: ${money(row.vat_cents??0)} · Toplam KDV dahil`:"Bu sürümde KDV seçimi kayıtlı değil"}{row.valid_until?` · Geçerlilik: ${formatDateTr(row.valid_until)}`:""}</p>{row.reason&&<p>{row.reason}</p>}</section>)}
  </details>;
 }
