@@ -657,6 +657,90 @@
   margin: 14mm;
 }
 
+.hk-page :is(.hk-btn, .hk-tab, .hk-field input:not([type="checkbox"]), .hk-field select, .hk-list-item, .cell-input, .cell-note) {
+  min-height: 44px;
+}
+.hk-terms {
+  display: grid;
+  gap: 16px;
+}
+.hk-terms fieldset {
+  display: contents;
+}
+.hk-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.hk-check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.hk-hints {
+  display: grid;
+  gap: 8px;
+}
+.hk-hint {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  background: var(--ui-paper);
+  font-size: 14px;
+}
+.hk-hint.uyari {
+  border-color: #e0b04b;
+  background: #fff8e6;
+  color: #5c3d00;
+}
+.hk-row-actions {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: end;
+  gap: 8px;
+}
+.hk-details {
+  margin-top: 12px;
+}
+.hk-details summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hk-references {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.hk-references li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.hk-references li div {
+  display: grid;
+  gap: 2px;
+}
+.hk-references small {
+  color: var(--ui-muted);
+}
+.hk-doc-note {
+  margin: 8px 0 0;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
 @media print {
   body {
     background: var(--ui-paper);

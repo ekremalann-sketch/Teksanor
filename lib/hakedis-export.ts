@@ -1,6 +1,9 @@
 import ExcelJS from "exceljs";
+import { formatDateTr } from "./format-tr";
 import {
+  documentSigners,
   formatPercentTr,
+  formatRateMpct,
   hakedisStatusLabel,
   tevkifatLabel,
   type HakedisDetailBundle,
@@ -80,6 +83,9 @@ function applyPrintSetup(sheet: ExcelJS.Worksheet, landscape = false) {
   };
 }
 
+/** Formüllü hücre: Excel açılınca yeniden hesaplar, önizleme programları kayıtlı sonucu gösterir. */
+const calc = (formula: string, cents: number): ExcelJS.CellFormulaValue => ({ formula, result: cents === 0 ? 0 : cents / 100, date1904: false });
+
 export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise<Uint8Array> {
   const { report, contract, measurements, totals, branding } = bundle;
   const workbook = new ExcelJS.Workbook();
@@ -147,8 +153,8 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   const metaRows: Array<[string, string, string, string]> = [
     ["İşveren / İdare", sanitizeExcelCell(contract.employer_name), "İşveren VKN", sanitizeExcelCell(contract.employer_tax_no || "—")],
     ["Yüklenici Firma", sanitizeExcelCell(contract.contractor_name || branding.legal_name || "—"), "Sözleşme No", sanitizeExcelCell(contract.contract_no)],
-    ["İşin Adı", sanitizeExcelCell(contract.title), "Sözleşme Tarihi", sanitizeExcelCell(contract.contract_date || "—")],
-    ["Hak Ediş Dönemi", `${sanitizeExcelCell(report.period_start)} – ${sanitizeExcelCell(report.period_end)}`, "Durum", hakedisStatusLabel(report.status)],
+    ["İşin Adı", sanitizeExcelCell(contract.title), "Sözleşme Tarihi", contract.contract_date ? formatDateTr(contract.contract_date) : "Belirtilmedi"],
+    ["Hak Ediş Dönemi", `${formatDateTr(report.period_start)} - ${formatDateTr(report.period_end)}`, "Durum", hakedisStatusLabel(report.status)],
     ["Para Birimi", contract.currency, "Gerçekleşme Oranı", formatPercentTr(totals.contractCompletionPct)],
     ["Adres", sanitizeExcelCell(branding.address || "—"), "IBAN", sanitizeExcelCell(formatIban(branding.iban) || "—")],
   ];
@@ -173,13 +179,14 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   kapak.mergeCells(`B${highlightHeader.number}:D${highlightHeader.number}`);
   styleHeaderRow(highlightHeader, brandArgb);
 
-  const kapakMoneyRows: Array<[string, number, boolean]> = [
-    ["Sözleşme Bedeli", contract.contract_amount_cents / 100, false],
-    ["Kümülatif Yapılan İş Tutarı", totals.cumulativeGrossCents / 100, false],
-    ["Bu Dönem Hak Ediş Tutarı (KDV Hariç)", totals.subtotalWithPriceDiffCents / 100, false],
-    [`Tahakkuk Eden KDV (%${totals.vatRate}, Tevkifat ${tevkifatLabel(totals.tevkifatNum)} sonrası)`, totals.payableVatCents / 100, false],
-    ["Toplam Kesintiler (Teminat + Avans + Diğer)", totals.totalDeductionsCents / 100, false],
-    ["NET ÖDENECEK HAK EDİŞ TUTARI", totals.netPayableCents / 100, true],
+  // Tutarlar İcmal sayfasından formülle gelir; bir miktar değişirse kapak da güncellenir.
+  const kapakMoneyRows: Array<[string, ExcelJS.CellValue, boolean]> = [
+    ["Sözleşme Bedeli", calc("İcmal!D5", contract.contract_amount_cents), false],
+    ["Kümülatif Yapılan İş Tutarı", calc("İcmal!D8", totals.cumulativeGrossCents), false],
+    ["Bu Dönem Hak Ediş Tutarı (KDV Hariç)", calc("İcmal!D10", totals.subtotalWithPriceDiffCents), false],
+    [`Tahakkuk Eden KDV (%${totals.vatRate}, Tevkifat ${tevkifatLabel(totals.tevkifatNum)} sonrası)`, calc("İcmal!D13", totals.payableVatCents), false],
+    ["Toplam Kesintiler", calc("-İcmal!D19", totals.totalDeductionsCents), false],
+    ["NET ÖDENECEK HAK EDİŞ TUTARI", calc("İcmal!D20", totals.netPayableCents), true],
   ];
   for (const [label, amount, isTotal] of kapakMoneyRows) {
     const r = kapak.addRow([label, amount]);
@@ -227,39 +234,53 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   styleHeaderRow(icmalHead, brandArgb);
 
   const neg = (cents: number) => (cents === 0 ? 0 : -cents / 100);
-  const icmalLines: Array<[string, string, string, number, boolean]> = [
-    ["1", "Sözleşme Tutarı", "%100,00", contract.contract_amount_cents / 100, false],
-    ["2", "Önceki Hak Edişler Kümülatif Tutarı", "—", totals.prevCumulativeCents / 100, false],
-    ["3", "Bu Dönem Yapılan İş Tutarı", "—", totals.currentGrossCents / 100, false],
-    ["4", "Toplam Kümülatif Yapılan İş Tutarı", formatPercentTr(totals.contractCompletionPct), totals.cumulativeGrossCents / 100, true],
-    ["5", "Fiyat Farkı", "—", totals.priceDiffCents / 100, false],
-    ["6", "Bu Dönem Hak Ediş Toplamı (KDV Matrahı)", "—", totals.subtotalWithPriceDiffCents / 100, true],
-    ["7", "Hesaplanan KDV", `%${totals.vatRate}`, totals.vatCents / 100, false],
-    ["8", "KDV Tevkifatı (İdarece Kesilen)", tevkifatLabel(totals.tevkifatNum), neg(totals.tevkifatCents), false],
-    ["9", "Ödenecek KDV (Yükleniciye)", "—", totals.payableVatCents / 100, false],
-    ["10", "Kesin Teminat / Nakit Kesinti", formatPercentTr(totals.retentionBps / 100), neg(totals.retentionCents), false],
-    ["11", "Avans Mahsubu", "—", neg(totals.advanceDeductionCents), false],
-    ["12", "Ceza / SGK / Diğer Kesintiler", "—", neg(totals.penaltyDeductionCents), false],
-    ["13", "Toplam Kesintiler", "—", neg(totals.totalDeductionsCents), true],
-    ["14", "NET ÖDENECEK HAK EDİŞ TUTARI", contract.currency, totals.netPayableCents / 100, true],
+  const count = measurements.length, yesilTotalRow = 3 + count, metrajTotalRow = 3 + count;
+  // İcmal satırı n, sayfada 4 + n numaralı satırdır. Oranlar C sütununda sayı olarak durur; değiştirilirse tutarlar yeniden hesaplanır.
+  const icmalLines: Array<[string, string, ExcelJS.CellValue, ExcelJS.CellValue, boolean, string?]> = [
+    ["1", "Sözleşme Tutarı", "", contract.contract_amount_cents / 100, false],
+    ["2", "Önceki Hak Edişler Kümülatif Tutarı", "", calc(`'Yeşil Defter'!I${yesilTotalRow}`, totals.prevCumulativeCents), false],
+    ["3", "Bu Dönem Yapılan İş Tutarı", "", calc(`Metraj!F${metrajTotalRow}`, totals.currentGrossCents), false],
+    ["4", "Toplam Kümülatif Yapılan İş Tutarı", { formula: "IF(D5=0,0,D8/D5)", result: totals.contractCompletionPct / 100, date1904: false }, calc("D6+D7", totals.cumulativeGrossCents), true, "0.00%"],
+    ["5", "Fiyat Farkı", "", totals.priceDiffCents / 100, false],
+    ["6", "Bu Dönem Hak Ediş Toplamı (KDV Matrahı)", "", calc("D7+D9", totals.subtotalWithPriceDiffCents), true],
+    ["7", "Hesaplanan KDV", totals.vatRate / 100, calc("ROUND(D10*C11,2)", totals.vatCents), false, "0%"],
+    ["8", "KDV Tevkifatı (İdarece Kesilen)", totals.tevkifatNum / 10, calc("-ROUND(D11*C12,2)", -totals.tevkifatCents), false, "?/10"],
+    ["9", "Ödenecek KDV (Yükleniciye)", "", calc("D11+D12", totals.payableVatCents), false],
+    ["10", "Teminat Kesintisi", totals.retentionBps / 10000, calc("-ROUND(D10*C14,2)", -totals.retentionCents), false, "0.00%"],
+    ["11", "Avans Mahsubu", "", neg(totals.advanceDeductionCents), false],
+    ["12", "Damga Vergisi", totals.stampRateMpct / 100_000, calc("-ROUND(MAX(0,D10)*C16,2)", -totals.stampTaxCents), false, "0.000%"],
+    ["13", "Stopaj (Gelir / Kurumlar Vergisi)", totals.withholdingRateMpct / 100_000, calc("-ROUND(MAX(0,D10)*C17,2)", -totals.withholdingCents), false, "0.000%"],
+    ["14", "Ceza / SGK / Diğer Kesintiler", "", neg(totals.penaltyDeductionCents), false],
+    ["15", "Toplam Kesintiler", "", calc("SUM(D14:D18)", -totals.totalDeductionsCents), true],
+    ["16", "NET ÖDENECEK HAK EDİŞ TUTARI", contract.currency, calc("D10+D13+D19", totals.netPayableCents), true],
   ];
 
-  for (const [no, name, info, amount, bold] of icmalLines) {
+  for (const [no, name, info, amount, bold, infoFmt] of icmalLines) {
     const r = icmal.addRow([no, name, info, amount]);
-    r.height = no === "14" ? 26 : 20;
+    r.height = no === "16" ? 26 : 20;
     r.getCell(1).alignment = { horizontal: "center", vertical: "middle" };
     r.getCell(3).alignment = { horizontal: "center", vertical: "middle" };
+    if (infoFmt) r.getCell(3).numFmt = infoFmt;
     r.getCell(4).numFmt = moneyFmt;
     r.getCell(4).alignment = { horizontal: "right", vertical: "middle" };
     r.eachCell((cell) => {
-      cell.border = no === "14" ? TOTAL_BORDER : THIN_BORDER;
-      cell.font = { bold, size: no === "14" ? 11 : 10, color: { argb: "FF102035" }, name: "Calibri" };
-      if (no === "14") {
+      cell.border = no === "16" ? TOTAL_BORDER : THIN_BORDER;
+      cell.font = { bold, size: no === "16" ? 11 : 10, color: { argb: "FF102035" }, name: "Calibri" };
+      if (no === "16") {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF1FA" } };
       } else if (bold) {
         cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF4F7FB" } };
       }
     });
+  }
+
+  if (report.tax_source) {
+    icmal.addRow([]);
+    const sourceRow = icmal.addRow(["", `Vergi oranlarının dayanağı: ${sanitizeExcelCell(report.tax_source)}`]);
+    icmal.mergeCells(`B${sourceRow.number}:D${sourceRow.number}`);
+    sourceRow.height = 32;
+    sourceRow.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    sourceRow.getCell(2).font = { size: 9, color: { argb: "FF4F6178" }, name: "Calibri" };
   }
 
   // ---------------------------------------------------------------------------
@@ -277,11 +298,12 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     { width: 14 },
     { width: 16 },
     { width: 18 },
+    { width: 18 },
     { width: 14 },
   ];
 
   const yesilTitle = yesil.addRow([`YEŞİL DEFTER — ${sanitizeExcelCell(contract.contract_no)} / HAK EDİŞ NO: ${report.hakedis_no}`]);
-  yesil.mergeCells(`A${yesilTitle.number}:J${yesilTitle.number}`);
+  yesil.mergeCells(`A${yesilTitle.number}:K${yesilTitle.number}`);
   yesilTitle.height = 24;
   yesilTitle.getCell(1).font = { bold: true, size: 12, color: { argb: brandArgb }, name: "Calibri" };
 
@@ -294,12 +316,14 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     "Bu Dönem Miktarı",
     "Kümülatif Miktar",
     "Birim Fiyat",
+    "Önceki Tutar",
     "Kümülatif Tutar",
     "Gerçekleşme %",
   ]);
   styleHeaderRow(yesilHead, brandArgb);
 
-  for (const m of measurements) {
+  for (const [index, m] of measurements.entries()) {
+    const row = 3 + index;
     const pct = m.contract_qty_milli > 0 ? m.cumulative_qty_milli / m.contract_qty_milli : 0;
     const r = yesil.addRow([
       sanitizeExcelCell(m.poz_no),
@@ -308,10 +332,11 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
       m.contract_qty_milli / 1000,
       m.prev_qty_milli / 1000,
       m.current_qty_milli / 1000,
-      m.cumulative_qty_milli / 1000,
+      { formula: `E${row}+F${row}`, result: m.cumulative_qty_milli / 1000, date1904: false },
       m.unit_price_cents / 100,
-      m.cumulative_amount_cents / 100,
-      pct,
+      m.prev_amount_cents / 100,
+      calc(`I${row}+Metraj!F${row}`, m.cumulative_amount_cents),
+      { formula: `IF(D${row}=0,0,G${row}/D${row})`, result: pct, date1904: false },
     ]);
     r.height = 20;
     r.getCell(3).alignment = { horizontal: "center" };
@@ -321,7 +346,8 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     }
     r.getCell(8).numFmt = moneyFmt;
     r.getCell(9).numFmt = moneyFmt;
-    r.getCell(10).numFmt = "0.00%";
+    r.getCell(10).numFmt = moneyFmt;
+    r.getCell(11).numFmt = "0.00%";
     r.eachCell((cell) => {
       cell.border = THIN_BORDER;
       cell.font = { size: 10, name: "Calibri", color: { argb: "FF102035" } };
@@ -337,12 +363,14 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     "",
     "",
     "",
-    totals.cumulativeGrossCents / 100,
-    totals.contractCompletionPct / 100,
+    count ? calc(`SUM(I3:I${yesilTotalRow - 1})`, totals.prevCumulativeCents) : 0,
+    count ? calc(`SUM(J3:J${yesilTotalRow - 1})`, totals.cumulativeGrossCents) : 0,
+    { formula: `IF(İcmal!D5=0,0,J${yesilTotalRow}/İcmal!D5)`, result: totals.contractCompletionPct / 100, date1904: false },
   ]);
   yesilTotal.height = 24;
   yesilTotal.getCell(9).numFmt = moneyFmt;
-  yesilTotal.getCell(10).numFmt = "0.00%";
+  yesilTotal.getCell(10).numFmt = moneyFmt;
+  yesilTotal.getCell(11).numFmt = "0.00%";
   yesilTotal.eachCell((cell) => {
     cell.border = TOTAL_BORDER;
     cell.font = { bold: true, size: 10, name: "Calibri", color: { argb: "FF102035" } };
@@ -364,7 +392,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     { width: 32 },
   ];
 
-  const metrajTitle = metraj.addRow([`BU DÖNEM METRAJ CETVELİ — ${sanitizeExcelCell(report.period_start)} / ${sanitizeExcelCell(report.period_end)}`]);
+  const metrajTitle = metraj.addRow([`BU DÖNEM METRAJ CETVELİ — ${formatDateTr(report.period_start)} / ${formatDateTr(report.period_end)}`]);
   metraj.mergeCells(`A${metrajTitle.number}:G${metrajTitle.number}`);
   metrajTitle.height = 24;
   metrajTitle.getCell(1).font = { bold: true, size: 12, color: { argb: brandArgb }, name: "Calibri" };
@@ -380,14 +408,14 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   ]);
   styleHeaderRow(metrajHead, brandArgb);
 
-  for (const m of measurements) {
+  for (const [index, m] of measurements.entries()) {
     const r = metraj.addRow([
       sanitizeExcelCell(m.poz_no),
       sanitizeExcelCell(m.description),
       sanitizeExcelCell(m.unit),
-      m.current_qty_milli / 1000,
-      m.unit_price_cents / 100,
-      m.current_amount_cents / 100,
+      { formula: `'Yeşil Defter'!F${3 + index}`, result: m.current_qty_milli / 1000, date1904: false },
+      { formula: `'Yeşil Defter'!H${3 + index}`, result: m.unit_price_cents / 100, date1904: false },
+      calc(`ROUND(D${3 + index}*E${3 + index},2)`, m.current_amount_cents),
       sanitizeExcelCell(m.note || ""),
     ]);
     r.height = 20;
@@ -401,7 +429,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     });
   }
 
-  const metrajTotal = metraj.addRow(["", "BU DÖNEM METRAJ TOPLAMI", "", "", "", totals.currentGrossCents / 100, ""]);
+  const metrajTotal = metraj.addRow(["", "BU DÖNEM METRAJ TOPLAMI", "", "", "", count ? calc(`SUM(F3:F${metrajTotalRow - 1})`, totals.currentGrossCents) : 0, ""]);
   metrajTotal.height = 24;
   metrajTotal.getCell(6).numFmt = moneyFmt;
   metrajTotal.eachCell((cell) => {
@@ -429,13 +457,15 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   const dedHead = imza.addRow(["Kesinti Kalemi", "Oran / Açıklama", `Tutar (${contract.currency})`]);
   styleHeaderRow(dedHead, brandArgb);
 
-  const dedRows: Array<[string, string, number, boolean]> = [
-    ["KDV Tevkifatı", tevkifatLabel(totals.tevkifatNum), totals.tevkifatCents / 100, false],
-    ["Teminat Kesintisi", formatPercentTr(totals.retentionBps / 100), totals.retentionCents / 100, false],
-    ["Avans Mahsubu", "Sözleşme avans düşümü", totals.advanceDeductionCents / 100, false],
-    ["Ceza / SGK / Diğer Kesintiler", sanitizeExcelCell(report.notes || "—"), totals.penaltyDeductionCents / 100, false],
-    ["TOPLAM KESİNTİ (Tevkifat Hariç)", "Net ödemeden düşülen", totals.totalDeductionsCents / 100, true],
-    ["NET ÖDENECEK TUTAR", sanitizeExcelCell(formatIban(branding.iban) || "IBAN belirtilmedi"), totals.netPayableCents / 100, true],
+  const dedRows: Array<[string, string, ExcelJS.CellValue, boolean]> = [
+    ["KDV Tevkifatı", tevkifatLabel(totals.tevkifatNum), calc("-İcmal!D12", totals.tevkifatCents), false],
+    ["Teminat Kesintisi", formatPercentTr(totals.retentionBps / 100), calc("-İcmal!D14", totals.retentionCents), false],
+    ["Avans Mahsubu", "Sözleşme avansından düşülen", calc("-İcmal!D15", totals.advanceDeductionCents), false],
+    ["Damga Vergisi", formatRateMpct(totals.stampRateMpct), calc("-İcmal!D16", totals.stampTaxCents), false],
+    ["Stopaj", formatRateMpct(totals.withholdingRateMpct), calc("-İcmal!D17", totals.withholdingCents), false],
+    ["Ceza / SGK / Diğer Kesintiler", totals.penaltyDeductionCents ? "Dönem notuna bakınız" : "Yok", calc("-İcmal!D18", totals.penaltyDeductionCents), false],
+    ["TOPLAM KESİNTİ (Tevkifat Hariç)", "Net ödemeden düşülen", calc("SUM(C4:C8)", totals.totalDeductionsCents), true],
+    ["NET ÖDENECEK TUTAR", sanitizeExcelCell(formatIban(branding.iban) || "IBAN belirtilmedi"), calc("İcmal!D20", totals.netPayableCents), true],
   ];
 
   for (const [k, desc, amount, bold] of dedRows) {
@@ -450,15 +480,22 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     });
   }
 
+  if (report.notes) {
+    const noteRow = imza.addRow([`Dönem notu: ${sanitizeExcelCell(report.notes)}`]);
+    imza.mergeCells(`A${noteRow.number}:C${noteRow.number}`);
+    noteRow.getCell(1).alignment = { wrapText: true, vertical: "top" };
+    noteRow.height = 32;
+  }
   imza.addRow([]);
   imza.addRow([]);
+  const signers = documentSigners(report, branding);
   const sigHeader = imza.addRow(["HAZIRLAYAN", "KONTROL EDEN", "ONAYLAYAN"]);
   styleHeaderRow(sigHeader, brandArgb);
 
   const sigNames = imza.addRow([
-    sanitizeExcelCell(report.prepared_by_name || "—"),
-    sanitizeExcelCell(report.submitted_by_name || "—"),
-    sanitizeExcelCell(report.decided_by_name || branding.signatory_name || "—"),
+    sanitizeExcelCell(signers.prepared),
+    sanitizeExcelCell(signers.checked),
+    sanitizeExcelCell(signers.approved),
   ]);
   sigNames.height = 22;
   sigNames.eachCell((c) => {

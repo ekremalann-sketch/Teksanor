@@ -109,7 +109,7 @@ export function publicWorkNotice(input: { employerType: string | null | undefine
   const source = "Kaynak: 4735 sayılı Kanun m.24";
   const kind = limit === 10 ? "götürü bedel" : "birim fiyat";
   if (increasePct <= limit) {
-    return { level: "bilgi" as const, increasePct, text: `Kamu işi: iş artışı sözleşme bedelinin ${formatPercentTr(increasePct)}'i. ${kind} sözleşmede anılan sınır %${limit}. İdarenin iş artışı onayını (olur yazısı no ve tarihi) gerekçeye yazın. ${source}.` };
+    return { level: "bilgi" as const, increasePct, text: `Kamu işi: iş artışı sözleşme bedelinin üstünde (${formatPercentTr(increasePct)}). ${kind} sözleşmede anılan sınır %${limit}. İdarenin iş artışı onayını (olur yazısı no ve tarihi) gerekçeye yazın. ${source}.` };
   }
   return { level: "uyari" as const, increasePct, text: `Kamu işi: iş artışı ${formatPercentTr(increasePct)}, ${kind} sözleşmede anılan %${limit} sınırının üstünde.${limit === 20 ? " Birim fiyatlı yapım işlerinde Cumhurbaşkanı kararıyla %40'a kadar artış öngörülür." : ""} Devam etmeden idare ve hukuk danışmanına sorun. ${source}.` };
 }
@@ -511,4 +511,19 @@ export function tevkifatLabel(num: number): string {
 export function formatIbanDisplay(iban: string | null | undefined): string {
   if (!iban) return "";
   return iban.replace(/(.{4})/g, "$1 ").trim();
+}
+
+/**
+ * Belgedeki imza sahipleri. Kontrol eden, hazırlayandan farklı bir kişi değilse alan ıslak imza için boş kalır;
+ * onaylayan yalnız hak ediş gerçekten onaylandıysa kayıttan yazılır (reddeden kişi onaylayan görünmez).
+ */
+export function documentSigners(
+  report: Pick<HakedisReport, "status" | "prepared_by" | "submitted_by"> & { prepared_by_name?: string | null; submitted_by_name?: string | null; decided_by_name?: string | null },
+  branding: { signatory_name?: string | null },
+) {
+  return {
+    prepared: report.prepared_by_name || "",
+    checked: report.submitted_by && report.submitted_by !== report.prepared_by ? report.submitted_by_name || "" : "",
+    approved: (report.status === "onaylandi" ? report.decided_by_name : null) || branding.signatory_name || "",
+  };
 }
