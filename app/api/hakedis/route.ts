@@ -233,6 +233,13 @@ export async function POST(request: Request) {
       if (!contractNo || !title || !employerName) {
         throw new HakedisValidationError("Sözleşme numarası, işin adı ve işveren unvanı zorunludur.");
       }
+      const duplicateContract = await db
+        .prepare("SELECT id FROM hakedis_contracts WHERE organization_id = ? AND LOWER(TRIM(contract_no)) = LOWER(TRIM(?)) LIMIT 1")
+        .bind(orgId, contractNo)
+        .first<{ id: string }>();
+      if (duplicateContract) {
+        throw new HakedisValidationError(`"${contractNo}" sözleşme numarası bu firmada zaten kayıtlı.`, 409);
+      }
 
       const employerTaxNo = cleanOptional(body.employerTaxNo ?? body.employer_tax_no, 40);
       const contractorName = cleanOptional(body.contractorName ?? body.contractor_name, 180);
@@ -500,11 +507,15 @@ export async function POST(request: Request) {
       if (contract.status !== "aktif") throw new HakedisValidationError("Yalnız aktif sözleşmeye hak ediş açılabilir.", 409);
       const { periodStart, periodEnd } = assertPeriod(body.periodStart ?? body.period_start, body.periodEnd ?? body.period_end);
 
-      const maxRow = await db
-        .prepare("SELECT COALESCE(MAX(hakedis_no), 0) AS max_no FROM hakedis_reports WHERE organization_id = ? AND contract_id = ?")
-        .bind(orgId, contractId)
-        .first<{ max_no: number }>();
-      const hakedisNo = Number(maxRow?.max_no ?? 0) + 1;
+      const existingNos = (
+        await db
+          .prepare("SELECT hakedis_no FROM hakedis_reports WHERE organization_id = ? AND contract_id = ? ORDER BY hakedis_no ASC")
+          .bind(orgId, contractId)
+          .all<{ hakedis_no: number }>()
+      ).results;
+      const usedNos = new Set(existingNos.map((r) => Number(r.hakedis_no)));
+      let hakedisNo = 1;
+      while (usedNos.has(hakedisNo)) hakedisNo += 1;
 
       const vatRate = assertVatRate(body.vatRate ?? body.vat_rate ?? contract.default_vat_rate);
       const tevkifatNum = assertTevkifatNum(body.tevkifatNum ?? body.tevkifat_num ?? contract.default_tevkifat_num);

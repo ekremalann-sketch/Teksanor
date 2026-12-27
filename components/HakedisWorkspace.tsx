@@ -15,6 +15,7 @@ import {
   XCircle,
 } from "lucide-react";
 import CorporateShell from "@/components/CorporateShell";
+import { moneyToCents } from "@/lib/money-input";
 import {
   ALLOWED_CURRENCIES,
   ALLOWED_TEVKIFAT_NUMS,
@@ -66,7 +67,13 @@ type ListResponse = {
 };
 
 function toCents(tlInput: string): number {
-  const num = Number(String(tlInput).replace(",", "."));
+  const trimmed = String(tlInput ?? "").trim();
+  if (!trimmed) return 0;
+  const negative = trimmed.startsWith("-");
+  const body = negative ? trimmed.slice(1).trim() : trimmed;
+  const parsed = moneyToCents(body);
+  if (parsed !== null) return negative ? -parsed : parsed;
+  const num = Number(trimmed.replace(",", "."));
   return Number.isFinite(num) ? Math.round(num * 100) : 0;
 }
 
@@ -550,7 +557,7 @@ export default function HakedisWorkspace() {
               <label className="hk-field"><span>İşveren VKN</span><input name="employerTaxNo" placeholder="10 haneli vergi no" /></label>
               <label className="hk-field"><span>Yüklenici unvanı</span><input name="contractorName" defaultValue={data?.branding.legal_name || data?.organization.name || ""} /></label>
               <label className="hk-field"><span>Sözleşme Tarihi</span><input name="contractDate" type="date" /></label>
-              <label className="hk-field"><span>Sözleşme Bedeli</span><input name="contractAmount" type="number" min="0" step="0.01" required placeholder="1500000.00" /></label>
+              <label className="hk-field"><span>Sözleşme Bedeli</span><input name="contractAmount" type="text" inputMode="decimal" required placeholder="1.500.000,00" /></label>
               <label className="hk-field">
                 <span>Para Birimi</span>
                 <select name="currency" defaultValue="TRY">
@@ -701,7 +708,7 @@ export default function HakedisWorkspace() {
                       </select>
                     </label>
                     <label className="hk-field"><span>Sözleşme Miktarı</span><input name="contractQty" type="number" min="0" step="0.001" required placeholder="250.000" /></label>
-                    <label className="hk-field"><span>Birim Fiyat ({selectedContract.currency})</span><input name="unitPrice" type="number" min="0" step="0.01" required placeholder="450.00" /></label>
+                    <label className="hk-field"><span>Birim Fiyat ({selectedContract.currency})</span><input name="unitPrice" type="text" inputMode="decimal" required placeholder="10.000,00" /></label>
                     <div className="hk-field" style={{ justifyContent: "flex-end" }}>
                       <button type="submit" className="hk-btn hk-btn-primary" disabled={saving}>
                         <Plus size={15} /> Poz Ekle
@@ -838,11 +845,11 @@ export default function HakedisWorkspace() {
                       </label>
                       <label className="hk-field">
                         <span>Fiyat Farkı ({detail.contract.currency})</span>
-                        <input type="number" step="0.01" disabled={isLocked} value={draftPriceDiff} onChange={(e) => setDraftPriceDiff(e.target.value)} />
+                        <input type="text" inputMode="decimal" disabled={isLocked} value={draftPriceDiff} onChange={(e) => setDraftPriceDiff(e.target.value)} />
                       </label>
                       <label className="hk-field">
                         <span>Avans Mahsubu ({detail.contract.currency})</span>
-                        <input type="number" min="0" step="0.01" disabled={isLocked} value={draftAdvance} onChange={(e) => setDraftAdvance(e.target.value)} />
+                        <input type="text" inputMode="decimal" disabled={isLocked} value={draftAdvance} onChange={(e) => setDraftAdvance(e.target.value)} />
                       </label>
                       <label className="hk-field">
                         <span>Damga vergisi (%)</span>
@@ -854,7 +861,7 @@ export default function HakedisWorkspace() {
                       </label>
                       <label className="hk-field">
                         <span>Ceza / SGK / Diğer Kesinti ({detail.contract.currency})</span>
-                        <input type="number" min="0" step="0.01" disabled={isLocked} value={draftPenalty} onChange={(e) => setDraftPenalty(e.target.value)} />
+                        <input type="text" inputMode="decimal" disabled={isLocked} value={draftPenalty} onChange={(e) => setDraftPenalty(e.target.value)} />
                       </label>
                       <label className="hk-field full">
                         <span>Dönem Notları</span>

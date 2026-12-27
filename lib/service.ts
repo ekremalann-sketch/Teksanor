@@ -1,4 +1,5 @@
 import {TECHNICAL_SERVICE_FLOW,transitionsOf} from "@/lib/flow-definition";
+import {moneyToCents} from "@/lib/money-input";
 import {getDb,type Database} from "./db";
 import {requestSafeInitializer} from "./request-safe-initializer";
 import {serviceQuoteSchema} from "./service-quotes";
@@ -91,7 +92,7 @@ const initializeServiceColumns=requestSafeInitializer(async(db:Database)=>{
 export function ensureServiceColumns(db:Database=getDb()){
  return initializeServiceColumns(db);
 }
-export function cents(value:unknown){const n=Number(value);if(!Number.isFinite(n)||n<0||n>100000000)throw new Error("Tutar 0–100.000.000 TL arasında olmalı.");return Math.round(n*100);}
+export function cents(value:unknown){if(typeof value==="string"){const parsed=moneyToCents(value);if(parsed!==null){if(parsed<0||parsed>10000000000)throw new Error("Tutar 0–100.000.000 TL arasında olmalı.");return parsed;}}const n=Number(value);if(!Number.isFinite(n)||n<0||n>100000000)throw new Error("Tutar 0–100.000.000 TL arasında olmalı.");return Math.round(n*100);}
 // T4: geçişler artık akış tanımından okunur (lib/flow-definition.ts).
 export const transitions:Record<string,string[]>=transitionsOf(TECHNICAL_SERVICE_FLOW);
 // Kullanıcıya gösterilmesi güvenli, elle yazılmış iş kuralı mesajları için.

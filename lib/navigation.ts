@@ -36,12 +36,13 @@ const OTHER: Record<string, NavItem> = {
 export function navigationFor(c: NavContext): NavGroup[] {
   const can = (id: string) => c.viewModules.includes(id);
   const manager = MANAGERS.includes(c.profile), finance = FINANCE.includes(c.profile);
+  const home = homeHref(c);
   const main = new Set<string>(mainMenu(can).map((item) => item.key));
   const others = new Set(otherModules(c.sector, can));
   const item = (show: boolean, href: string, label: string, icon: NavIcon): NavItem[] => (show ? [{ href, label, icon }] : []);
   const groups: NavGroup[] = [
     { label: "Ana Çalışma Alanı", items: [
-      ...item(main.has("today") && !["employee", "finance"].includes(c.profile), "/panel", "Ana sayfa", "home"),
+      ...item(main.has("today") && !["employee", "finance"].includes(c.profile), "/panel", home === "/panel" ? "Ana sayfa" : "Genel bakış", "home"),
       ...item(can("work-orders"), "/servis", "Servis masası", "service"),
       ...item(main.has("calendar"), "/servis/plan", "Planlama", "calendar"),
       ...item(main.has("customers"), panel("crm"), "Müşteriler", "customers"),
