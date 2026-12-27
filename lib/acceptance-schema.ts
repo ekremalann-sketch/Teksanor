@@ -69,26 +69,8 @@ export const acceptanceTables = [
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (organization_id, kind, effective_from)
   )`,
-  // Bir bakım planının aynı vadesi için yalnız bir servis işi açılır.
-  `CREATE TABLE IF NOT EXISTS maintenance_jobs (
-    plan_id TEXT NOT NULL,
-    due_date TEXT NOT NULL,
-    organization_id TEXT NOT NULL,
-    job_id TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (plan_id, due_date)
-  )`,
-  // Teklifi onaylayan müşteriye kendiliğinden verilen takip kodu; yalnız özeti tutulur. Firmanın elle ürettiği
-  // bağlantıdan (service_tracking) bağımsızdır, biri yenilenince diğeri bozulmaz.
-  `CREATE TABLE IF NOT EXISTS service_customer_tracking (
-    job_id TEXT PRIMARY KEY,
-    organization_id TEXT NOT NULL,
-    code_hash TEXT NOT NULL UNIQUE,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`,
   "CREATE INDEX IF NOT EXISTS idx_receivables_org ON receivables(organization_id, due_date)",
   "CREATE INDEX IF NOT EXISTS idx_receivable_payments ON receivable_payments(receivable_id)",
-  "CREATE INDEX IF NOT EXISTS idx_maintenance_jobs_job ON maintenance_jobs(job_id)",
 ] as const;
 
 export const acceptanceColumns: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
@@ -110,40 +92,4 @@ export const acceptanceColumns: readonly (readonly [string, readonly (readonly [
     ["overrun_approved_by", "TEXT"],
     ["overrun_approved_at", "TEXT"],
   ]],
-  ["customers", [
-    ["customer_type", "TEXT NOT NULL DEFAULT 'kurumsal'"],
-    ["tax_number", "TEXT"],
-    ["tax_office", "TEXT"],
-    ["billing_address", "TEXT"],
-  ]],
-  ["assets", [["customer_id", "TEXT"]]],
-  ["maintenance_plans", [
-    ["assigned_user_id", "TEXT"],
-    ["lead_days", "INTEGER NOT NULL DEFAULT 7"],
-    ["auto_job", "INTEGER NOT NULL DEFAULT 1"],
-  ]],
-] as const;
-
-/** Servis tablolarının eklemeleri; servis şeması kurulduktan sonra çalışır. */
-export const serviceAcceptanceColumns: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
-  ["service_jobs", [
-    ["customer_id", "TEXT"],
-    ["maintenance_plan_id", "TEXT"],
-    ["priority", "TEXT NOT NULL DEFAULT 'normal'"],
-    ["channel", "TEXT"],
-    ["vat_mode", "TEXT"],
-    ["vat_rate", "INTEGER"],
-    ["quote_net_cents", "INTEGER"],
-    ["quote_valid_until", "TEXT"],
-    ["quote_rejected_at", "TEXT"],
-    ["quote_rejected_by", "TEXT"],
-    ["quote_reject_reason", "TEXT"],
-  ]],
-  ["service_quote_versions", [
-    ["vat_mode", "TEXT"],
-    ["vat_rate", "INTEGER"],
-    ["net_cents", "INTEGER"],
-    ["valid_until", "TEXT"],
-  ]],
-  ["service_parts", [["unit", "TEXT NOT NULL DEFAULT 'adet'"]]],
 ] as const;

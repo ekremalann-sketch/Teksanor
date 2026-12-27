@@ -22,7 +22,7 @@ for(const u of USERS)await h.user(...u);
 const ownerOf={a:'boss',b:'outsider'};
 function seed(org){
   const tables=sql.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name).filter(t=>!['organization_members','organization_member_access','organization_profiles','organization_reference_rates','service_approvals','service_jobs','service_job_checklists','service_payment_history','service_quote_versions','service_visits','service_job_parts','service_part_movements','service_payments','service_tracking','service_expenses','service_flows','service_stage_approvals'].includes(t));
-  const late=['department_process_events','hakedis_contracts','hakedis_boq_items','hakedis_reports','hakedis_measurements'];
+  const late=['department_process_events','hakedis_contracts','hakedis_boq_items','hakedis_reports','hakedis_measurements','hakedis_report_editors','receivables','receivable_payments'];
   for(const t of ['assets','customers',...tables.filter(x=>!['assets','customers',...late].includes(x)),...late.filter(x=>tables.includes(x))]){
     const cols=sql.prepare(`PRAGMA table_info(${t})`).all();if(!cols.some(c=>c.name==='organization_id'))continue;
     const values={};
@@ -34,6 +34,7 @@ function seed(org){
       else if(c.name==='contract_id')values[c.name]=`hakedis_contracts-${org}`;
       else if(c.name==='report_id')values[c.name]=`hakedis_reports-${org}`;
       else if(c.name==='boq_item_id')values[c.name]=`hakedis_boq_items-${org}`;
+      else if(c.name==='receivable_id')values[c.name]=`receivables-${org}`;
       else if(['uploaded_by','created_by','user_id'].includes(c.name))values[c.name]=ownerOf[org];
       else if(c.notnull&&c.dflt_value===null&&!c.pk)values[c.name]=/INT|REAL/.test(c.type)?1:`SECRET-${org}-${t}`;
       else if(/name|title|summary|content|note|description/.test(c.name)&&c.type==='TEXT')values[c.name]=`SECRET-${org}-${t}`;
@@ -41,6 +42,8 @@ function seed(org){
     if(t==='attachments'){values.record_type='employee';values.record_id=`employees-${org}`;values.file_name=`SECRET-${org}-bordro.pdf`;}
     if(t==='agent_chats'){values.agent_name='Yönetim';values.access_scope=api.access.accessRules.owner.view.slice().sort().join(',');}
     if(t==='notifications')values.is_read=0;
+    if(t==='tax_settings')Object.assign(values,{kind:'damga',effective_from:'2026-01-01'});
+    if(t==='receivables')values.source_type='hakedis';
     if(t==='department_process_events')values.process_id=`department_processes-${org}`;
     const keys=Object.keys(values);
     sql.prepare(`INSERT INTO ${t}(${keys.join(',')}) VALUES(${keys.map(()=>'?').join(',')})`).run(...keys.map(k=>values[k]));

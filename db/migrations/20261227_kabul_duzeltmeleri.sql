@@ -1,8 +1,8 @@
--- 27.12.2026 kabul düzeltmeleri: hak ediş düzenleyenleri, alacaklar, IBAN değişiklik onayı,
--- vergi ayarları ve bakım planından açılan işler. Yalnız yeni tablo ve indeks eklenir;
+-- 27.12.2026 kabul düzeltmeleri: hak ediş düzenleyenleri, alacaklar, IBAN değişiklik onayı
+-- ve vergi ayarları. Yalnız yeni tablo ve indeks eklenir;
 -- dosya tekrar tekrar güvenle çalıştırılabilir. Mevcut tablolara eklenen sütunlar, SQLite/D1
--- "ADD COLUMN IF NOT EXISTS" desteklemediği için çalışma zamanında lib/db.ts ve lib/service.ts
--- içinde eklenir (liste: lib/acceptance-schema.ts).
+-- "ADD COLUMN IF NOT EXISTS" desteklemediği için çalışma zamanında lib/db.ts içinde eklenir
+-- (liste: lib/acceptance-schema.ts).
 
 CREATE TABLE IF NOT EXISTS hakedis_report_editors (
   report_id TEXT NOT NULL REFERENCES hakedis_reports(id) ON DELETE CASCADE,
@@ -72,24 +72,7 @@ CREATE TABLE IF NOT EXISTS tax_settings (
   PRIMARY KEY (organization_id, kind, effective_from)
 );
 
-CREATE TABLE IF NOT EXISTS maintenance_jobs (
-  plan_id TEXT NOT NULL,
-  due_date TEXT NOT NULL,
-  organization_id TEXT NOT NULL,
-  job_id TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (plan_id, due_date)
-);
-
-CREATE TABLE IF NOT EXISTS service_customer_tracking (
-  job_id TEXT PRIMARY KEY,
-  organization_id TEXT NOT NULL,
-  code_hash TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
 CREATE INDEX IF NOT EXISTS idx_receivables_org ON receivables(organization_id, due_date);
 
 CREATE INDEX IF NOT EXISTS idx_receivable_payments ON receivable_payments(receivable_id);
 
-CREATE INDEX IF NOT EXISTS idx_maintenance_jobs_job ON maintenance_jobs(job_id);

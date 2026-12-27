@@ -548,6 +548,7 @@
 }
 
 @media print {
+  .workspace-skip,
   .cs-sidebar,
   .cs-topbar,
   .cs-subtabs,
