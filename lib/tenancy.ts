@@ -80,7 +80,7 @@ export async function requireOrganization(request: Request, user: AppUser) {
     risks: "risks", automations: "automations", agents: "agents", uploads: "files", users: "users",
     organization: "company", service: "work-orders", hakedis: "payments", receivables: "payments",
   };
-  if (segment === "service" && isRead && ["cash", "payments", "invoice", "jobs"].includes(subSegment)) {
+  if (segment === "service" && isRead && ["cash", "payments"].includes(subSegment)) {
     const access = await getMemberAccess(user, organization);
     if (!canView(access, "work-orders") && !canView(access, "payments")) {
       throw new AccessDeniedError("Bu bölüm için görev yetkiniz bulunmuyor.");

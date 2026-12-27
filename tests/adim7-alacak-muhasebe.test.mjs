@@ -41,6 +41,8 @@ await build({
       export * as receivables from './app/api/receivables/route.ts';
       export * as serviceJobs from './app/api/service/jobs/route.ts';
       export * as serviceInvoice from './app/api/service/invoice/route.ts';
+      export * as financeInvoice from './app/api/receivables/invoice/route.ts';
+      export * as moneyInput from './lib/money-input.ts';
     `,
     resolveDir: process.cwd(),
   },
@@ -129,13 +131,17 @@ await test('B06: muhasebe servis işlerini ve fatura taslağını salt okur gör
   const jobId = (await createRes.json()).id;
   sql.prepare("UPDATE service_jobs SET stage='accepted', quote_cents=280000, paid_cents=280000 WHERE id=?").run(jobId);
 
-  // Muhasebe servis işlerini okur (200) ve fatura taslağını indirir (200)
-  const jobsRes = await api.serviceJobs.GET(req('finance', '/api/service/jobs'));
-  assert.equal(jobsRes.status, 200);
-  const jobsData = await jobsRes.json();
-  assert.ok(jobsData.jobs.some((j) => j.id === jobId && j.quote_cents === 280000));
+  // En az yetki: servis masası (saha notu, maliyet, belgeler) finansa kapalı kalır.
+  assert.equal((await api.serviceJobs.GET(req('finance', '/api/service/jobs'))).status, 403);
+  assert.equal((await api.serviceInvoice.GET(req('finance', `/api/service/invoice?id=${jobId}`))).status, 403);
+  // Muhasebe ekranı, onaylı işin yalnız fatura alanlarını verir ve taslağı indirir.
+  const jobsData = await (await api.receivables.GET(req('finance', '/api/receivables'))).json();
+  const listed = jobsData.serviceInvoices.find((j) => j.id === jobId);
+  assert.equal(listed.quote_cents, 280000);
+  assert.deepEqual(Object.keys(listed).sort(), ['customer_name', 'id', 'order_number', 'paid_cents', 'quote_cents', 'stage', 'title', 'updated_at']);
+  assert.equal((await api.financeInvoice.GET(req('tech', `/api/receivables/invoice?id=${jobId}`))).status, 403);
 
-  const invRes = await api.serviceInvoice.GET(req('finance', `/api/service/invoice?id=${jobId}`));
+  const invRes = await api.financeInvoice.GET(req('finance', `/api/receivables/invoice?id=${jobId}`));
   assert.equal(invRes.status, 200);
   const xml = await invRes.text();
   assert.match(xml, /<Invoice/);
@@ -145,4 +151,55 @@ await test('B06: muhasebe servis işlerini ve fatura taslağını salt okur gör
     action: 'create', title: 'Yetkisiz iş', customer_name: 'X',
   }));
   assert.equal(mutRes.status, 403);
+});
+
+const pay = (user, body) => api.receivables.POST(req(user, '/api/receivables', 'POST', { method: 'havale', paid_on: '2026-12-01', ...body }));
+const addReceivable = (id, amount) => sql.prepare(`INSERT INTO receivables(id,organization_id,source_type,source_id,debtor_name,description,amount_cents) VALUES(?,'org1','hakedis',?,'Liman Yapı','2 No.lu Hak Ediş',?)`).run(id, 'hk-' + id, amount);
+const ledger = (id) => sql.prepare('SELECT COALESCE(SUM(amount_cents),0) total, count(*) n FROM receivable_payments WHERE receivable_id=?').get(id);
+
+await test('eşzamanlı iki farklı tahsilat kalanı aşarsa ikincisi ne bakiyeye ne harekete yazılır', async () => {
+  addReceivable('rec-race', 100000);
+  const answers = await Promise.all(['race-1', 'race-2'].map((request_id) => pay('finance', { receivable_id: 'rec-race', amount_cents: 60000, request_id })));
+  assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(sql.prepare("SELECT paid_cents FROM receivables WHERE id='rec-race'").get().paid_cents, 60000);
+  assert.deepEqual({ ...ledger('rec-race') }, { total: 60000, n: 1 }, 'hareket toplamı bakiyeyle aynı olmalı');
+  assert.equal(sql.prepare("SELECT count(*) n FROM audit_logs WHERE entity_type='receivable_payment' AND details LIKE 'Liman Yapı%'").get().n, 1);
+});
+
+await test('aynı istek kimliği başka tutarla gelirse başarı sayılmaz; kimliksiz, geçersiz ve ileri tarihli kayıt reddedilir', async () => {
+  addReceivable('rec-id', 100000);
+  assert.equal((await pay('finance', { receivable_id: 'rec-id', amount_cents: 1000, request_id: 'same-1' })).status, 200);
+  assert.equal((await pay('finance', { receivable_id: 'rec-id', amount_cents: 2000, request_id: 'same-1' })).status, 409);
+  for (const wrong of [{ request_id: undefined }, { paid_on: '2026-02-30' }, { paid_on: '2099-01-01' }, { amount_cents: 10.5 }, { amount_cents: '1000' }, { amount_cents: -5 }, { method: 'kripto' }]) {
+    assert.equal((await pay('finance', { receivable_id: 'rec-id', amount_cents: 1000, request_id: 'wrong-1', ...wrong })).status, 422, JSON.stringify(wrong));
+  }
+  assert.equal(ledger('rec-id').n, 1);
+});
+
+await test('hatalı tahsilat gerekçeyle bir kez iptal edilir; bakiye geri gelir', async () => {
+  addReceivable('rec-void', 50000);
+  const { id } = await (await pay('finance', { receivable_id: 'rec-void', amount_cents: 50000, request_id: 'void-src' })).json();
+  assert.equal((await pay('finance', { action: 'void', payment_id: id, reason: '' })).status, 422);
+  assert.equal((await pay('tech', { action: 'void', payment_id: id, reason: 'Yanlış müşteri' })).status, 403);
+  const answers = await Promise.all([1, 2].map(() => pay('finance', { action: 'void', payment_id: id, reason: 'Yanlış müşteri' })));
+  assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(sql.prepare("SELECT paid_cents FROM receivables WHERE id='rec-void'").get().paid_cents, 0);
+  assert.deepEqual({ ...ledger('rec-void') }, { total: 0, n: 2 });
+});
+
+await test('başka firmanın alacağı listelenmez, tahsil ve iptal edilemez', async () => {
+  sql.prepare("INSERT INTO organizations(id,name,slug) VALUES('org2','Komşu Servis','komsu')").run();
+  sql.prepare("INSERT INTO receivables(id,organization_id,source_type,source_id,debtor_name,description,amount_cents,paid_cents) VALUES('rec-other','org2','hakedis','hk-o','Gizli Borçlu','x',90000,1000)").run();
+  sql.prepare("INSERT INTO receivable_payments(id,organization_id,receivable_id,amount_cents,method,paid_on,request_id,actor_id) VALUES('pay-other','org2','rec-other',1000,'eft','2026-12-01','o-1','boss')").run();
+  assert.doesNotMatch(await (await api.receivables.GET(req('finance', '/api/receivables'))).text(), /Gizli Borçlu/);
+  assert.equal((await pay('finance', { receivable_id: 'rec-other', amount_cents: 1000, request_id: 'cross-1' })).status, 404);
+  assert.equal((await pay('finance', { action: 'void', payment_id: 'pay-other', reason: 'Deneme iptali' })).status, 404);
+  assert.equal(sql.prepare("SELECT paid_cents FROM receivables WHERE id='rec-other'").get().paid_cents, 1000);
+});
+
+await test('Türkçe tutar girişi: 10.000 on bin liradır', () => {
+  const { moneyToCents, centsToInput } = api.moneyInput;
+  for (const [text, cents] of [['10.000', 1_000_000], ['10.000,50', 1_000_050], ['10000,5', 1_000_050], ['1234.56', 123_456], ['1.234.567', 123_456_700], ['0,07', 7], ['12 500 TL', 1_250_000]]) assert.equal(moneyToCents(text), cents, text);
+  for (const text of ['', '-5', '1,234.56', '10.00.0', 'on lira', '1,555']) assert.equal(moneyToCents(text), null, text);
+  assert.equal(moneyToCents(centsToInput(123_456_789)), 123_456_789);
 });

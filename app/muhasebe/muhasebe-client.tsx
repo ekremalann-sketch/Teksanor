@@ -1,310 +1,179 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import CorporateShell from "@/components/CorporateShell";
+import { organizationFetch, rememberOrganization } from "@/lib/org-client";
+import { goToLogin } from "@/lib/workspace-navigation";
+import { errorText, formatDateTr, todayTr } from "@/lib/format-tr";
+import { centsToInput, moneyToCents } from "@/lib/money-input";
+import "./muhasebe.css";
 
 type Receivable = {
-  id: string;
-  source_type: string;
-  source_id: string;
-  debtor_name: string;
-  description: string;
-  currency: string;
-  amount_cents: number;
-  paid_cents: number;
-  remaining_cents: number;
-  due_date: string | null;
-  status: string;
-  overdue: boolean;
+  id: string; source_type: string; source_id: string; debtor_name: string; description: string; currency: string;
+  amount_cents: number; paid_cents: number; remaining_cents: number; due_date: string | null; status: string; overdue: boolean;
 };
-
 type Payment = {
-  id: string;
-  debtor_name: string;
-  receivable_description: string;
-  currency: string;
-  amount_cents: number;
-  method: string;
-  paid_on: string;
-  note: string;
+  id: string; debtor_name: string; receivable_description: string; currency: string; amount_cents: number;
+  method: string; paid_on: string; note: string; actor_name: string | null; voided: number;
 };
-
-type ServiceInvoice = {
-  id: string;
-  order_number: string;
-  title: string;
-  customer_name: string;
-  stage: string;
-  quote_cents: number;
-  paid_cents: number;
+type ServiceInvoice = { id: string; order_number: string; title: string; customer_name: string; stage: string; quote_cents: number; paid_cents: number };
+type Summary = {
+  total_cents: number; paid_cents: number; remaining_cents: number; open_count: number; overdue_count: number; today: string;
+  other_currencies: { currency: string; remaining_cents: number }[];
 };
+type Snapshot = { receivables: Receivable[]; payments: Payment[]; serviceInvoices: ServiceInvoice[]; summary: Summary; canEdit: boolean; organization: { id: string; name: string } };
 
-type Snapshot = {
-  receivables: Receivable[];
-  payments: Payment[];
-  serviceInvoices: ServiceInvoice[];
-  summary: { total_cents: number; paid_cents: number; remaining_cents: number; open_count: number; overdue_count: number; today: string };
-};
-
-const fmt = (cents: number, currency = "TRY") =>
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2 }).format((cents || 0) / 100);
+const METHODS: Record<string, string> = { havale: "Havale", eft: "EFT", nakit: "Nakit", kart: "Kart", cek: "Çek", senet: "Senet", diger: "Diğer" };
+const money = (cents: number, currency = "TRY") => new Intl.NumberFormat("tr-TR", { style: "currency", currency, minimumFractionDigits: 2 }).format((cents || 0) / 100);
+const newRequest = () => crypto.randomUUID();
 
 export default function MuhasebeClient() {
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [amountTl, setAmountTl] = useState("");
-  const [method, setMethod] = useState("havale");
-  const [paidOn, setPaidOn] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Istanbul" }));
-  const [note, setNote] = useState("");
+  const [open, setOpen] = useState<{ kind: "pay" | "void"; id: string } | null>(null);
+  const [onlyOpen, setOnlyOpen] = useState(true);
+  // Aynı form yeniden gönderilirse (çift tıklama, kopan bağlantı) sunucu ikinci kayıt açmaz.
+  const requestId = useRef("");
 
   const load = useCallback(async () => {
-    setError("");
-    const res = await fetch("/api/receivables", { cache: "no-store" });
-    const body = (await res.json()) as Snapshot & { error?: string };
-    if (!res.ok) {
-      setError(body.error || "Muhasebe verileri alınamadı.");
-      return;
-    }
-    setData(body);
+    try {
+      const response = await organizationFetch("/api/receivables");
+      if (response.status === 401) return goToLogin();
+      const body = (await response.json()) as Snapshot & { error?: string };
+      if (!response.ok) throw new Error(body.error || "Muhasebe kayıtları alınamadı.");
+      rememberOrganization(body.organization.id);
+      setData(body);
+    } catch (e) { setError(errorText(e, "Muhasebe kayıtları alınamadı.")); }
   }, []);
-
   useEffect(() => { void load(); }, [load]);
 
-  async function recordPayment(rec: Receivable) {
-    const parsed = Math.round(Number(amountTl.replace(",", ".")) * 100);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setError("Geçerli bir tahsilat tutarı girin.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const res = await fetch("/api/receivables", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          receivable_id: rec.id,
-          amount_cents: parsed,
-          method,
-          paid_on: paidOn,
-          note,
-          request_id: `pay-${rec.id}-${Date.now()}`,
-        }),
-      });
-      const body = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok) {
-        setError(body.error || "Tahsilat kaydedilemedi.");
-      } else {
-        setNotice("Tahsilat kaydedildi.");
-        setActiveId(null);
-        setAmountTl("");
-        setNote("");
-        await load();
-      }
-    } finally {
-      setBusy(false);
-    }
+  function toggle(kind: "pay" | "void", id: string) {
+    requestId.current = newRequest();
+    setError(""); setNotice("");
+    setOpen((current) => (current?.kind === kind && current.id === id ? null : { kind, id }));
   }
 
+  async function send(body: Record<string, unknown>, done: string) {
+    if (busy || !data) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await organizationFetch("/api/receivables", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, data.organization.id);
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "İşlem kaydedilemedi.");
+      setNotice(done); setOpen(null);
+      await load();
+    } catch (e) { setError(errorText(e, "İşlem kaydedilemedi.")); } finally { setBusy(false); }
+  }
+
+  function pay(event: FormEvent<HTMLFormElement>, row: Receivable) {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
+    const cents = moneyToCents(fields.amount);
+    if (!cents) { setError("Tutarı 10.000 veya 10.000,50 biçiminde yazın."); return; }
+    if (cents > row.remaining_cents) { setError(`Tahsilat kalan alacağı aşamaz. Kalan: ${money(row.remaining_cents, row.currency)}`); return; }
+    void send({ action: "add", receivable_id: row.id, amount_cents: cents, method: fields.method, paid_on: fields.paidOn, note: fields.note, request_id: requestId.current }, `${money(cents, row.currency)} tahsilat kaydedildi.`);
+  }
+
+  const rows = data?.receivables.filter((row) => !onlyOpen || row.remaining_cents > 0) ?? [];
+  const summary = data?.summary;
+
   return (
-    <main id="main-content" className="mh-wrap">
-      <style>{`
-        .mh-wrap{max-width:1200px;margin:0 auto;padding:24px 16px;font-family:system-ui,-apple-system,sans-serif;color:#12243a}
-        .mh-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid #d7e2ec}
-        .mh-nav{display:flex;flex-wrap:wrap;gap:8px}
-        .mh-nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #c5d4e2;background:#fff;color:#12243a;text-decoration:none;font-weight:600;font-size:14px}
-        .mh-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:20px}
-        .mh-kpi{background:#fff;border:1px solid #d7e2ec;border-radius:12px;padding:14px;display:grid;gap:4px}
-        .mh-kpi small{color:#4b627a;font-size:12px;font-weight:700;text-transform:uppercase}
-        .mh-kpi b{font-size:22px;color:#0f2b46}
-        .mh-card{background:#fff;border:1px solid #d7e2ec;border-radius:14px;padding:16px;margin-bottom:18px}
-        .mh-scroll{overflow-x:auto}
-        .mh-table{width:100%;border-collapse:collapse;font-size:14px}
-        .mh-table th,.mh-table td{padding:10px 8px;border-bottom:1px solid #e4ecf2;text-align:left;vertical-align:top}
-        .mh-btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #0f4c81;background:#0f4c81;color:#fff;font-weight:700;cursor:pointer}
-        .mh-btn.sec{background:#fff;color:#12243a;border-color:#c5d4e2}
-        .mh-btn:disabled{opacity:.5;cursor:default}
-        .mh-form{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px;padding:10px;background:#f5f8fb;border-radius:10px}
-        .mh-form label{display:grid;gap:4px;font-size:12px;font-weight:600}
-        .mh-form input,.mh-form select{min-height:44px;padding:0 10px;border:1px solid #c5d4e2;border-radius:8px;background:#fff;color:#12243a}
-        .mh-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
-        .mh-badge.ok{background:#e3f5ec;color:#0c6844}
-        .mh-badge.warn{background:#fff2d6;color:#7c4700}
-        .mh-badge.bad{background:#fde8e8;color:#9b1c1c}
-        .mh-err{padding:12px;border-radius:10px;background:#fde8e8;color:#9b1c1c;font-weight:600;margin-bottom:12px}
-        .mh-ok{padding:12px;border-radius:10px;background:#e3f5ec;color:#0c6844;font-weight:600;margin-bottom:12px}
-      `}</style>
+    <CorporateShell activeHref="/muhasebe" title="Muhasebe" moduleBadge="Alacak ve Tahsilat" organizationName={data?.organization.name}>
+      <main className="mh-wrap">
+        <header className="mh-top">
+          <h1>Muhasebe</h1>
+          <p>Onaylı hak ediş alacakları, tahsilatlar ve servis işlerinin fatura taslakları</p>
+        </header>
+        {error && <p role="alert" className="mh-note bad">{error}</p>}
+        {notice && <p role="status" className="mh-note ok">{notice}</p>}
+        {!data && !error && <p role="status">Kayıtlar yükleniyor…</p>}
 
-      <header className="mh-top">
-        <div>
-          <h1 style={{ margin: 0, fontSize: "1.5rem" }}>Muhasebe ve Alacak Takibi</h1>
-          <p style={{ margin: "4px 0 0", color: "#4b627a", fontSize: "0.9rem" }}>
-            Onaylanan hak ediş alacakları, tahsilat kayıtları ve servis fatura taslakları
-          </p>
-        </div>
-        <nav className="mh-nav" aria-label="Muhasebe geçişleri">
-          <Link href="/panel">Genel Bakış</Link>
-          <Link href="/hakedis">Hak Ediş</Link>
-          <Link href="/kasa">Gün Sonu Kasa</Link>
-          <Link href="/servis">İşlem Masası</Link>
-        </nav>
-      </header>
+        {data && summary && <>
+          <dl className="mh-kpis" aria-label="Alacak özeti">
+            <div><dt>Toplam alacak</dt><dd>{money(summary.total_cents)}</dd></div>
+            <div><dt>Tahsil edilen</dt><dd>{money(summary.paid_cents)}</dd></div>
+            <div><dt>Kalan alacak</dt><dd>{money(summary.remaining_cents)}</dd>{summary.other_currencies.map((c) => <dd key={c.currency} className="mh-sub">{money(c.remaining_cents, c.currency)}</dd>)}</div>
+            <div><dt>Açık kayıt</dt><dd>{summary.open_count}</dd><dd className={`mh-sub ${summary.overdue_count ? "late" : ""}`}>{summary.overdue_count ? `${summary.overdue_count} kaydın vadesi geçti` : "Vadesi geçen yok"}</dd></div>
+          </dl>
 
-      {error && <div role="alert" className="mh-err">{error}</div>}
-      {notice && <div role="status" className="mh-ok">{notice}</div>}
-
-      {data && (
-        <>
-          <section className="mh-kpis" aria-label="Alacak özeti">
-            <div className="mh-kpi"><small>Toplam Alacak</small><b>{fmt(data.summary.total_cents)}</b></div>
-            <div className="mh-kpi"><small>Tahsil Edilen</small><b>{fmt(data.summary.paid_cents)}</b></div>
-            <div className="mh-kpi"><small>Kalan Alacak</small><b>{fmt(data.summary.remaining_cents)}</b></div>
-            <div className="mh-kpi"><small>Açık / Vadesi Geçen</small><b>{data.summary.open_count} / {data.summary.overdue_count}</b></div>
-          </section>
-
-          <section className="mh-card">
-            <h2 style={{ marginTop: 0 }}>Hak Ediş ve Teminat Alacakları</h2>
-            {data.receivables.length === 0 ? (
-              <p style={{ color: "#4b627a" }}>Henüz onaylanmış hak ediş alacağı bulunmuyor.</p>
-            ) : (
-              <div className="mh-scroll">
-                <table className="mh-table">
-                  <thead>
-                    <tr>
-                      <th>Borçlu / Açıklama</th>
-                      <th>Vade</th>
-                      <th>Tutar</th>
-                      <th>Tahsil</th>
-                      <th>Kalan</th>
-                      <th>Durum</th>
-                      <th>İşlem</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.receivables.map((r) => (
-                      <tr key={r.id}>
-                        <td>
-                          <strong>{r.debtor_name}</strong>
-                          <div style={{ color: "#4b627a", fontSize: "12px" }}>{r.description}</div>
-                        </td>
-                        <td>{r.due_date || "—"}</td>
-                        <td>{fmt(r.amount_cents, r.currency)}</td>
-                        <td>{fmt(r.paid_cents, r.currency)}</td>
-                        <td><strong>{fmt(r.remaining_cents, r.currency)}</strong></td>
-                        <td>
-                          <span className={`mh-badge ${r.status === "odendi" ? "ok" : r.overdue ? "bad" : "warn"}`}>
-                            {r.status === "odendi" ? "Ödendi" : r.overdue ? "Vadesi geçti" : r.status === "kismi" ? "Kısmi" : "Açık"}
-                          </span>
-                        </td>
-                        <td>
-                          {r.remaining_cents > 0 && (
-                            activeId === r.id ? (
-                              <div className="mh-form">
-                                <label>
-                                  Tutar (TL)
-                                  <input type="text" value={amountTl} onChange={(e) => setAmountTl(e.target.value)} placeholder={(r.remaining_cents / 100).toFixed(2)} />
-                                </label>
-                                <label>
-                                  Yöntem
-                                  <select value={method} onChange={(e) => setMethod(e.target.value)}>
-                                    <option value="havale">Havale</option>
-                                    <option value="eft">EFT</option>
-                                    <option value="nakit">Nakit</option>
-                                    <option value="kart">Kart</option>
-                                    <option value="cek">Çek</option>
-                                  </select>
-                                </label>
-                                <label>
-                                  Tarih
-                                  <input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-                                </label>
-                                <label>
-                                  Not
-                                  <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Dekont / açıklama" />
-                                </label>
-                                <button type="button" className="mh-btn" disabled={busy} onClick={() => void recordPayment(r)}>Kaydet</button>
-                                <button type="button" className="mh-btn sec" disabled={busy} onClick={() => setActiveId(null)}>Vazgeç</button>
-                              </div>
-                            ) : (
-                              <button type="button" className="mh-btn" onClick={() => { setActiveId(r.id); setAmountTl((r.remaining_cents / 100).toFixed(2)); }}>
-                                Tahsilat kaydet
-                              </button>
-                            )
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <section className="mh-card" aria-labelledby="mh-alacak">
+            <div className="mh-card-head">
+              <h2 id="mh-alacak">Hak ediş ve teminat alacakları</h2>
+              <label className="mh-check"><input type="checkbox" checked={onlyOpen} onChange={(e) => setOnlyOpen(e.target.checked)} /> Yalnız açık kayıtlar</label>
+            </div>
+            {!rows.length ? <p className="mh-empty">{data.receivables.length ? "Açık alacak yok." : "Henüz alacak yok. Hak ediş onaylandığında kayıt burada kendiliğinden oluşur."}</p> : (
+              <table className="mh-table">
+                <thead><tr><th>Borçlu</th><th>Vade</th><th className="num">Tutar</th><th className="num">Tahsil</th><th className="num">Kalan</th><th>Durum</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+                <tbody>{rows.map((row) => <Fragment key={row.id}>
+                  <tr>
+                    <td data-label="Borçlu"><span><strong>{row.debtor_name}</strong>{row.source_type === "hakedis" ? <a href={`/hakedis?report=${encodeURIComponent(row.source_id)}`}>{row.description}</a> : <small>{row.description}</small>}</span></td>
+                    <td data-label="Vade">{row.due_date ? formatDateTr(row.due_date) : "Belirtilmedi"}</td>
+                    <td data-label="Tutar" className="num">{money(row.amount_cents, row.currency)}</td>
+                    <td data-label="Tahsil" className="num">{money(row.paid_cents, row.currency)}</td>
+                    <td data-label="Kalan" className="num"><strong>{money(row.remaining_cents, row.currency)}</strong></td>
+                    <td data-label="Durum"><span className={`mh-badge ${row.status === "odendi" ? "ok" : row.overdue ? "bad" : "warn"}`}>{row.status === "odendi" ? "Ödendi" : row.overdue ? "Vadesi geçti" : row.status === "kismi" ? "Kısmen ödendi" : "Açık"}</span></td>
+                    <td className="mh-act">{data.canEdit && row.remaining_cents > 0 && <button type="button" className="mh-btn" aria-expanded={open?.kind === "pay" && open.id === row.id} onClick={() => toggle("pay", row.id)}>Tahsilat gir</button>}</td>
+                  </tr>
+                  {open?.kind === "pay" && open.id === row.id && <tr className="mh-form-row"><td colSpan={7}>
+                    <form className="mh-form" onSubmit={(e) => pay(e, row)}>
+                      <label>Tutar ({row.currency === "TRY" ? "TL" : row.currency})<input name="amount" inputMode="decimal" required defaultValue={centsToInput(row.remaining_cents)} /></label>
+                      <label>Yöntem<select name="method" defaultValue="havale">{Object.entries(METHODS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+                      <label>Tarih<input name="paidOn" type="date" required max={todayTr()} defaultValue={todayTr()} /></label>
+                      <label className="wide">Dekont no / açıklama<input name="note" maxLength={300} /></label>
+                      <button className="mh-btn" disabled={busy}>Tahsilatı kaydet</button>
+                      <button type="button" className="mh-btn sec" disabled={busy} onClick={() => setOpen(null)}>Vazgeç</button>
+                    </form>
+                  </td></tr>}
+                </Fragment>)}</tbody>
+              </table>
             )}
           </section>
 
-          <section className="mh-card">
-            <h2 style={{ marginTop: 0 }}>Onaylı Servis İşleri ve Fatura Taslakları</h2>
-            {data.serviceInvoices.length === 0 ? (
-              <p style={{ color: "#4b627a" }}>Fatura taslağına hazır onaylı servis işi bulunmuyor.</p>
-            ) : (
-              <div className="mh-scroll">
-                <table className="mh-table">
-                  <thead>
-                    <tr>
-                      <th>İş No</th>
-                      <th>Müşteri / İş</th>
-                      <th>Tutar</th>
-                      <th>Tahsil</th>
-                      <th>Taslak</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.serviceInvoices.map((j) => (
-                      <tr key={j.id}>
-                        <td>{j.order_number}</td>
-                        <td><strong>{j.customer_name}</strong> · {j.title}</td>
-                        <td>{fmt(j.quote_cents)}</td>
-                        <td>{fmt(j.paid_cents)}</td>
-                        <td>
-                          <a className="mh-btn sec" style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }} href={`/api/service/invoice?id=${encodeURIComponent(j.id)}`}>
-                            XML Taslak İndir
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <section className="mh-card" aria-labelledby="mh-servis">
+            <h2 id="mh-servis">Müşterinin onayladığı servis işleri</h2>
+            {!data.serviceInvoices.length ? <p className="mh-empty">Faturaya hazır servis işi yok. Müşteri iş raporunu onayladığında burada görünür.</p> : (
+              <table className="mh-table">
+                <thead><tr><th>İş no</th><th>Müşteri ve iş</th><th className="num">Tutar</th><th className="num">Tahsil</th><th className="num">Kalan</th><th><span className="sr-only">Fatura taslağı</span></th></tr></thead>
+                <tbody>{data.serviceInvoices.map((job) => <tr key={job.id}>
+                  <td data-label="İş no">{job.order_number}</td>
+                  <td data-label="Müşteri"><span><strong>{job.customer_name || "Müşteri belirtilmedi"}</strong><small>{job.title}</small></span></td>
+                  <td data-label="Tutar" className="num">{money(job.quote_cents)}</td>
+                  <td data-label="Tahsil" className="num">{money(job.paid_cents)}</td>
+                  <td data-label="Kalan" className="num"><strong>{money(Math.max(0, job.quote_cents - job.paid_cents))}</strong></td>
+                  <td className="mh-act"><a className="mh-btn sec" download href={`/api/receivables/invoice?id=${encodeURIComponent(job.id)}&organizationId=${encodeURIComponent(data.organization.id)}`}>Fatura taslağı (XML)</a></td>
+                </tr>)}</tbody>
+              </table>
             )}
+            <p className="mh-hint">Taslak muhasebe programına aktarmak içindir; e-Fatura olarak gönderilmez.</p>
           </section>
 
-          {data.payments.length > 0 && (
-            <section className="mh-card">
-              <h2 style={{ marginTop: 0 }}>Son Tahsilat Hareketleri</h2>
-              <div className="mh-scroll">
-                <table className="mh-table">
-                  <thead>
-                    <tr><th>Tarih</th><th>Borçlu</th><th>Yöntem</th><th>Tutar</th><th>Not</th></tr>
-                  </thead>
-                  <tbody>
-                    {data.payments.map((p) => (
-                      <tr key={p.id}>
-                        <td>{p.paid_on}</td>
-                        <td>{p.debtor_name}</td>
-                        <td>{p.method}</td>
-                        <td>{fmt(p.amount_cents, p.currency)}</td>
-                        <td>{p.note || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-        </>
-      )}
-    </main>
+          {data.payments.length > 0 && <section className="mh-card" aria-labelledby="mh-hareket">
+            <h2 id="mh-hareket">Tahsilat hareketleri</h2>
+            <table className="mh-table">
+              <thead><tr><th>Tarih</th><th>Borçlu</th><th>Yöntem</th><th className="num">Tutar</th><th>Açıklama</th><th><span className="sr-only">İşlem</span></th></tr></thead>
+              <tbody>{data.payments.map((row) => <Fragment key={row.id}>
+                <tr className={row.voided || row.amount_cents < 0 ? "mh-void" : ""}>
+                  <td data-label="Tarih">{formatDateTr(row.paid_on)}</td>
+                  <td data-label="Borçlu"><span><strong>{row.debtor_name}</strong><small>{row.receivable_description}</small></span></td>
+                  <td data-label="Yöntem">{METHODS[row.method] ?? row.method}</td>
+                  <td data-label="Tutar" className="num">{money(row.amount_cents, row.currency)}</td>
+                  <td data-label="Açıklama"><span>{row.note || "Açıklama yok"}<small>{row.actor_name}</small></span></td>
+                  <td className="mh-act">{row.voided ? <span className="mh-badge bad">İptal edildi</span> : data.canEdit && row.amount_cents > 0 && <button type="button" className="mh-btn sec" onClick={() => toggle("void", row.id)}>İptal et</button>}</td>
+                </tr>
+                {open?.kind === "void" && open.id === row.id && <tr className="mh-form-row"><td colSpan={6}>
+                  <form className="mh-form" onSubmit={(e) => { e.preventDefault(); void send({ action: "void", payment_id: row.id, reason: new FormData(e.currentTarget).get("reason") }, "Tahsilat iptal edildi; tutar alacağa geri eklendi."); }}>
+                    <label className="wide">İptal gerekçesi<input name="reason" required minLength={5} maxLength={250} /></label>
+                    <button className="mh-btn danger" disabled={busy}>Tahsilatı iptal et</button>
+                    <button type="button" className="mh-btn sec" disabled={busy} onClick={() => setOpen(null)}>Vazgeç</button>
+                  </form>
+                </td></tr>}
+              </Fragment>)}</tbody>
+            </table>
+          </section>}
+        </>}
+      </main>
+    </CorporateShell>
   );
 }

@@ -22,11 +22,11 @@ async function handle(request:Request){
  try{({organization}=await requireOrganization(request,user));}catch(e){return NextResponse.json({error:"Erişim reddedildi."},{status:403});}
  try{
   await ensureServiceColumns();const access=await getMemberAccess(user,organization);const db=getDb();
-  const manage=["owner","company_admin","ceo","manager"].includes(access.profile);const financeView=manage||access.profile==="finance";const canWrite=access.editModules.includes("work-orders");
+  const manage=["owner","company_admin","ceo","manager"].includes(access.profile);const canWrite=access.editModules.includes("work-orders");
   if(request.method==="GET"){
    const quoteJob=txt(new URL(request.url).searchParams.get("quoteHistory"),100);
    if(quoteJob){
-    if(!financeView)return NextResponse.json({error:"Teklif geçmişi için yönetici veya muhasebe yetkisi gerekir."},{status:403});
+    if(!manage)return NextResponse.json({error:"Teklif geçmişi için yönetici yetkisi gerekir."},{status:403});
     if(!await serviceJob(quoteJob,organization.id))return NextResponse.json({error:"Servis kaydı bulunamadı."},{status:404});
     const history=await db.prepare("SELECT revision,lines,total_cents,reason,created_at FROM service_quote_versions WHERE organization_id=? AND job_id=? ORDER BY revision DESC").bind(organization.id,quoteJob).all<{lines:string}>();
     await recordRead(user.id,organization.id,"service-jobs:quote-history");
@@ -35,22 +35,22 @@ async function handle(request:Request){
    const visitJob=txt(new URL(request.url).searchParams.get("visitHistory"),100);
    if(visitJob){
     const job=await serviceJob(visitJob,organization.id);
-    if(!job||(!financeView&&job.assigned_user_id!==user.id))return NextResponse.json({error:"Servis kaydı bulunamadı."},{status:404});
+    if(!job||(!manage&&job.assigned_user_id!==user.id))return NextResponse.json({error:"Servis kaydı bulunamadı."},{status:404});
     const visits=await db.prepare("SELECT v.id,v.scheduled_date,v.status,v.note,v.closed_at,u.full_name AS assigned_name FROM service_visits v JOIN users u ON u.id=v.assigned_user_id WHERE v.organization_id=? AND v.job_id=? ORDER BY v.scheduled_date DESC,v.created_at DESC,v.id").bind(organization.id,visitJob).all();
     await recordRead(user.id,organization.id,"service-jobs:visits");
     return NextResponse.json({visits:visits.results},{headers:{"Cache-Control":"private, no-store"}});
    }
    const paymentJob=txt(new URL(request.url).searchParams.get("paymentHistory"),100);
    if(paymentJob){
-    if(!financeView)return NextResponse.json({error:"Tahsilat geçmişini yönetici veya muhasebe görüntüleyebilir."},{status:403});
+    if(!manage)return NextResponse.json({error:"Tahsilat geçmişini yönetici görüntüleyebilir."},{status:403});
     if(!await serviceJob(paymentJob,organization.id))return NextResponse.json({error:"Servis kaydı bulunamadı."},{status:404});
     const history=await db.prepare("SELECT version,before_cents,after_cents,created_at FROM service_payment_history WHERE organization_id=? AND job_id=? ORDER BY version DESC").bind(organization.id,paymentJob).all();
     await recordRead(user.id,organization.id,"service-jobs:payment-history");
     return NextResponse.json({history:history.results},{headers:{"Cache-Control":"private, no-store"}});
    }
    if(new URL(request.url).searchParams.get("summary")==="1"){
-    const stages=await db.prepare("SELECT stage,count(*) count,MAX(0,AVG((julianday('now')-julianday(updated_at))*24)) waitHours FROM service_jobs WHERE organization_id=? AND (?=1 OR assigned_user_id=?) AND stage NOT IN ('collected','cancelled') GROUP BY stage").bind(organization.id,financeView?1:0,user.id).all<{stage:string;count:number;waitHours:number}>();
-    const late=await db.prepare("SELECT s.id,w.title,w.order_number,w.scheduled_date,s.stage FROM service_jobs s JOIN work_orders w ON w.id=s.id AND w.organization_id=s.organization_id WHERE s.organization_id=? AND (?=1 OR s.assigned_user_id=?) AND s.stage IN ('requested','quoted','quote_approved','in_progress') AND date(w.scheduled_date)<date('now') ORDER BY w.scheduled_date LIMIT 5").bind(organization.id,financeView?1:0,user.id).all();
+    const stages=await db.prepare("SELECT stage,count(*) count,MAX(0,AVG((julianday('now')-julianday(updated_at))*24)) waitHours FROM service_jobs WHERE organization_id=? AND (?=1 OR assigned_user_id=?) AND stage NOT IN ('collected','cancelled') GROUP BY stage").bind(organization.id,manage?1:0,user.id).all<{stage:string;count:number;waitHours:number}>();
+    const late=await db.prepare("SELECT s.id,w.title,w.order_number,w.scheduled_date,s.stage FROM service_jobs s JOIN work_orders w ON w.id=s.id AND w.organization_id=s.organization_id WHERE s.organization_id=? AND (?=1 OR s.assigned_user_id=?) AND s.stage IN ('requested','quoted','quote_approved','in_progress') AND date(w.scheduled_date)<date('now') ORDER BY w.scheduled_date LIMIT 5").bind(organization.id,manage?1:0,user.id).all();
     const bottleneck=stages.results.reduce<{stage:string;weight:number}|null>((best,row)=>{const weight=row.count*row.waitHours;return !best||weight>best.weight?{stage:row.stage,weight}:best;},null);
     await recordRead(user.id,organization.id,"service-jobs:summary");
     return NextResponse.json({stages:stages.results,late:late.results,bottleneck,approximate:true},{headers:{"Cache-Control":"private, no-store"}});
@@ -66,13 +66,13 @@ async function handle(request:Request){
     w.created_by AS job_created_by
     FROM service_jobs s JOIN work_orders w ON w.id=s.id AND w.organization_id=s.organization_id
     LEFT JOIN assets a ON a.id=s.asset_id AND a.organization_id=s.organization_id
-    WHERE s.organization_id=? AND (?=1 OR s.assigned_user_id=? OR s.stage IN (SELECT value FROM json_each(?))) ORDER BY (s.id=?) DESC,s.updated_at DESC LIMIT 200`).bind(organization.id,financeView?1:0,user.id,JSON.stringify(myApprovalStages),txt(new URL(request.url).searchParams.get("job"),100)).all<Record<string,unknown>>();
+    WHERE s.organization_id=? AND (?=1 OR s.assigned_user_id=? OR s.stage IN (SELECT value FROM json_each(?))) ORDER BY (s.id=?) DESC,s.updated_at DESC LIMIT 200`).bind(organization.id,manage?1:0,user.id,JSON.stringify(myApprovalStages),txt(new URL(request.url).searchParams.get("job"),100)).all<Record<string,unknown>>();
    for(const j of jobs.results){
     const st=flow.stages.find(x=>x.key===j.stage);
     j.stage_approved=Boolean(j.stage_approved);
     j.can_approve=!j.stage_approved&&mayApprove(st,user.id,manage)&&!(st?.approval?.notCreator&&j.job_created_by===user.id);
     delete j.job_created_by;
-    if(!isSafeSignaturePath(j.signature_path))j.signature_path=null;if(financeView)Object.assign(j,totals(j as never));else for(const key of ["labor_cents","parts_cents","travel_cents","paid_cents"])delete j[key];}
+    if(!isSafeSignaturePath(j.signature_path))j.signature_path=null;if(manage)Object.assign(j,totals(j as never));else for(const key of ["labor_cents","parts_cents","travel_cents","paid_cents"])delete j[key];}
    const assets=access.viewModules.includes("assets")?await db.prepare("SELECT id,name,asset_code FROM assets WHERE organization_id=? ORDER BY name LIMIT 500").bind(organization.id).all():{results:[]};
    const members=manage?await db.prepare("SELECT u.id,u.username,u.full_name FROM users u JOIN organization_members m ON m.user_id=u.id WHERE m.organization_id=? AND m.active=1 AND u.active=1").bind(organization.id).all():{results:[]};
    await recordRead(user.id,organization.id,"service-jobs:list");
