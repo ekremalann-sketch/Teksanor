@@ -11,6 +11,17 @@ import {
   assertVatRate,
   calculateHakedis,
   computeLineAmountCents,
+  CONTRACT_KINDS,
+  EMPLOYER_TYPES,
+  MAX_QTY_MILLI,
+  approvedDeductions,
+  assertDate,
+  assertPeriod,
+  assertRateMpct,
+  findOverruns,
+  formatCents,
+  formatMilli,
+  formatRateMpct,
   getPriorApprovedQuantities,
   type HakedisBoqItem,
   type HakedisContract,
@@ -20,7 +31,10 @@ import {
 } from "@/lib/hakedis";
 import { getOrganizationBranding } from "@/lib/org-branding";
 import { rejectCrossSiteMutation } from "@/lib/security";
-import { requireOrganization } from "@/lib/tenancy";
+import { canManageOrganization, requireOrganization } from "@/lib/tenancy";
+import { getMemberAccess } from "@/lib/access";
+import { isMeaningfulNote, safeNote } from "@/lib/notes";
+import { TAX_KINDS, TAX_LABELS, listTaxSettings, taxSettingOn, taxSourceText } from "@/lib/tax-settings";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -31,6 +45,27 @@ function cleanStr(value: unknown, limit: number): string {
 function cleanOptional(value: unknown, limit: number): string | null {
   const s = cleanStr(value, limit);
   return s || null;
+}
+
+/** Sözleşme koşulları: gönderilmeyen alan sözleşmedeki değerini korur. */
+function contractTerms(body: Record<string, unknown>, current: HakedisContract | null) {
+  const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, label: string): T => {
+    if (value === undefined || value === null || value === "") return fallback;
+    const found = allowed.find((item) => item === value);
+    if (!found) throw new HakedisValidationError(`${label} geçersiz.`);
+    return found;
+  };
+  const optionalInt = (value: unknown, fallback: number | null, label: string, max?: number) =>
+    value === undefined ? fallback : value === null || value === "" ? null : assertInt(value, label, { min: 0, max });
+  const flag = (value: unknown, fallback: number) => (value === undefined ? fallback : value === true || value === 1 || value === "on" ? 1 : 0);
+  return {
+    employerType: choice(body.employerType, EMPLOYER_TYPES, current?.employer_type ?? "ozel", "İşveren türü"),
+    contractKind: choice(body.contractKind, CONTRACT_KINDS, current?.contract_kind ?? "birim_fiyat", "Sözleşme türü"),
+    advanceTotalCents: optionalInt(body.advanceTotalCents, current?.advance_total_cents ?? null, "Verilen avans"),
+    paymentTermsDays: optionalInt(body.paymentTermsDays, current?.payment_terms_days ?? null, "Ödeme vadesi (gün)", 730),
+    applyStampTax: flag(body.applyStampTax, current?.apply_stamp_tax ?? 0),
+    applyWithholding: flag(body.applyWithholding, current?.apply_withholding ?? 0),
+  };
 }
 
 export async function GET(request: Request) {
@@ -48,6 +83,7 @@ export async function GET(request: Request) {
   }
 
   await ensureSchema();
+  const access = await getMemberAccess(user, context.organization);
   const db = getDb();
   const orgId = context.organization.id;
   const contractIdFilter = new URL(request.url).searchParams.get("contractId")?.trim() || null;
@@ -136,6 +172,8 @@ export async function GET(request: Request) {
       advanceDeductionCents: Number(report.advance_deduction_cents),
       retentionBps: Number(report.retention_bps),
       penaltyDeductionCents: Number(report.penalty_deduction_cents),
+      stampRateMpct: Number(report.stamp_rate_mpct),
+      withholdingRateMpct: Number(report.withholding_rate_mpct),
       vatRate: Number(report.vat_rate) as VatRate,
       tevkifatNum: Number(report.tevkifat_num) as TevkifatNum,
     });
@@ -150,6 +188,9 @@ export async function GET(request: Request) {
       contracts: contractsRes.results,
       boqItems: boqRes.results,
       reports,
+      taxSettings: await listTaxSettings(orgId),
+      canEdit: !context.organization.view_as && access.editModules.includes("payments"),
+      canManage: canManageOrganization(user, context.organization) && !context.organization.view_as,
     },
     { headers: noStore },
   );
@@ -195,7 +236,9 @@ export async function POST(request: Request) {
 
       const employerTaxNo = cleanOptional(body.employerTaxNo ?? body.employer_tax_no, 40);
       const contractorName = cleanOptional(body.contractorName ?? body.contractor_name, 180);
-      const contractDate = cleanOptional(body.contractDate ?? body.contract_date, 20);
+      const rawContractDate = cleanOptional(body.contractDate ?? body.contract_date, 20);
+      const contractDate = rawContractDate ? assertDate(rawContractDate, "Sözleşme tarihi") : null;
+      const terms = contractTerms(body, null);
       const projectId = cleanOptional(body.projectId ?? body.project_id, 80);
       const currency = assertCurrency(body.currency ?? "TRY");
       const defaultVatRate = assertVatRate(body.defaultVatRate ?? body.default_vat_rate ?? 20);
@@ -220,8 +263,9 @@ export async function POST(request: Request) {
           throw new HakedisValidationError(`Keşif satırı #${idx + 1} için poz no ve tanım zorunludur.`);
         }
         const unit = assertUnit(item.unit ?? "adet");
-        const contractQtyMilli = assertInt(item.contractQtyMilli ?? item.contract_qty_milli ?? 0, "Sözleşme miktarı", { min: 0 });
+        const contractQtyMilli = assertInt(item.contractQtyMilli ?? item.contract_qty_milli ?? 0, "Sözleşme miktarı", { min: 0, max: MAX_QTY_MILLI });
         const unitPriceCents = assertInt(item.unitPriceCents ?? item.unit_price_cents ?? 0, "Birim fiyat", { min: 0 });
+        computeLineAmountCents(contractQtyMilli, unitPriceCents);
         return {
           id: createId("hkb"),
           pozNo,
@@ -249,8 +293,8 @@ export async function POST(request: Request) {
             `INSERT INTO hakedis_contracts
              (id, organization_id, project_id, contract_no, title, employer_name, employer_tax_no, contractor_name,
               contract_date, contract_amount_cents, currency, default_vat_rate, default_tevkifat_num, default_retention_bps,
-              status, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?)`,
+              employer_type, contract_kind, advance_total_cents, payment_terms_days, apply_stamp_tax, apply_withholding, status, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?)`,
           )
           .bind(
             contractId,
@@ -267,6 +311,7 @@ export async function POST(request: Request) {
             defaultVatRate,
             defaultTevkifatNum,
             defaultRetentionBps,
+            terms.employerType, terms.contractKind, terms.advanceTotalCents, terms.paymentTermsDays, terms.applyStampTax, terms.applyWithholding,
             user.id,
           ),
         ...parsedItems.map((item) =>
@@ -315,8 +360,9 @@ export async function POST(request: Request) {
       if (!pozNo || !description) throw new HakedisValidationError("Poz numarası ve iş kalemi tanımı zorunludur.");
 
       const unit = assertUnit(body.unit ?? "adet");
-      const contractQtyMilli = assertInt(body.contractQtyMilli ?? body.contract_qty_milli ?? 0, "Sözleşme miktarı", { min: 0 });
+      const contractQtyMilli = assertInt(body.contractQtyMilli ?? body.contract_qty_milli ?? 0, "Sözleşme miktarı", { min: 0, max: MAX_QTY_MILLI });
       const unitPriceCents = assertInt(body.unitPriceCents ?? body.unit_price_cents ?? 0, "Birim fiyat", { min: 0 });
+      computeLineAmountCents(contractQtyMilli, unitPriceCents);
       const maxOrder = await db
         .prepare("SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM hakedis_boq_items WHERE organization_id = ? AND contract_id = ?")
         .bind(orgId, contractId)
@@ -343,6 +389,107 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, id: itemId }, { status: 201, headers: noStore });
     }
 
+    if (action === "update_boq_item" || action === "delete_boq_item") {
+      const itemId = cleanStr(body.id ?? body.boqItemId, 80);
+      const item = await db.prepare("SELECT * FROM hakedis_boq_items WHERE id = ? AND organization_id = ?").bind(itemId, orgId).first<HakedisBoqItem>();
+      if (!item) throw new HakedisValidationError("Poz bulunamadı.", 404);
+      // Onaya gönderilmiş veya onaylanmış bir dönemde kullanılan poz, geçmiş belgeyi değiştireceği için sabittir.
+      const inUse = `EXISTS (SELECT 1 FROM hakedis_measurements m JOIN hakedis_reports r ON r.id = m.report_id
+        WHERE m.boq_item_id = hakedis_boq_items.id AND r.status IN ('onay_bekliyor', 'onaylandi') AND m.cumulative_qty_milli > 0)`;
+      const locked = () => new HakedisValidationError("Bu poz onaydaki veya onaylanmış bir hak edişte kullanılmış; değiştirilemez ve silinemez. İlave iş için yeni poz ekleyin.", 409);
+      // Fiyatı değiştiren kişi, etkilenen taslakların düzenleyeni sayılır ve onları onaylayamaz.
+      const editors = db.prepare(`INSERT INTO hakedis_report_editors (report_id, organization_id, user_id)
+        SELECT r.id, r.organization_id, ? FROM hakedis_reports r WHERE changes() > 0 AND r.organization_id = ? AND r.contract_id = ? AND r.status IN ('taslak', 'reddedildi')
+        ON CONFLICT(report_id, user_id) DO UPDATE SET last_edited_at = CURRENT_TIMESTAMP`).bind(user.id, orgId, item.contract_id);
+      if (action === "delete_boq_item") {
+        const results = await db.batch([
+          db.prepare(`DELETE FROM hakedis_boq_items WHERE id = ? AND organization_id = ? AND NOT ${inUse} RETURNING id`).bind(itemId, orgId),
+          auditStatement(user.id, "delete", "hakedis_boq_item", itemId, `Keşif pozu silindi: ${item.poz_no} · ${item.description}`, orgId, true),
+          editors,
+        ]);
+        if (!results[0].results?.length) throw locked();
+        return NextResponse.json({ ok: true }, { headers: noStore });
+      }
+      const pozNo = cleanStr(body.pozNo ?? item.poz_no, 60);
+      const description = cleanStr(body.description ?? item.description, 240);
+      if (!pozNo || !description) throw new HakedisValidationError("Poz numarası ve iş kalemi tanımı zorunludur.");
+      const unit = assertUnit(body.unit ?? item.unit);
+      const contractQtyMilli = assertInt(body.contractQtyMilli ?? item.contract_qty_milli, "Sözleşme miktarı", { min: 0, max: MAX_QTY_MILLI });
+      const unitPriceCents = assertInt(body.unitPriceCents ?? item.unit_price_cents, "Birim fiyat", { min: 0 });
+      computeLineAmountCents(contractQtyMilli, unitPriceCents);
+      const results = await db.batch([
+        db.prepare(`UPDATE hakedis_boq_items SET poz_no = ?, description = ?, unit = ?, contract_qty_milli = ?, unit_price_cents = ?
+          WHERE id = ? AND organization_id = ? AND NOT ${inUse} RETURNING id`).bind(pozNo, description, unit, contractQtyMilli, unitPriceCents, itemId, orgId),
+        auditStatement(user.id, "update", "hakedis_boq_item", itemId,
+          `Keşif pozu değişti: ${item.poz_no} → ${pozNo}; miktar ${formatMilli(item.contract_qty_milli)} → ${formatMilli(contractQtyMilli)}; birim fiyat ${formatCents(item.unit_price_cents)} → ${formatCents(unitPriceCents)}.`, orgId, true),
+        editors,
+      ]);
+      if (!results[0].results?.length) throw locked();
+      return NextResponse.json({ ok: true }, { headers: noStore });
+    }
+
+    if (action === "update_contract") {
+      const contractId = cleanStr(body.contractId, 80);
+      const contract = await db.prepare("SELECT * FROM hakedis_contracts WHERE id = ? AND organization_id = ?").bind(contractId, orgId).first<HakedisContract>();
+      if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
+      const terms = contractTerms(body, contract);
+      const used = await approvedDeductions(orgId, contractId);
+      if (terms.advanceTotalCents !== null && terms.advanceTotalCents < used.advanceCents) {
+        throw new HakedisValidationError(`Avans tutarı, onaylı dönemlerde mahsup edilen ${formatCents(used.advanceCents, contract.currency)} tutarının altına inemez.`, 409);
+      }
+      await db.batch([
+        db.prepare(`UPDATE hakedis_contracts SET employer_type = ?, contract_kind = ?, advance_total_cents = ?, payment_terms_days = ?,
+          apply_stamp_tax = ?, apply_withholding = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ?`)
+          .bind(terms.employerType, terms.contractKind, terms.advanceTotalCents, terms.paymentTermsDays, terms.applyStampTax, terms.applyWithholding, contractId, orgId),
+        auditStatement(user.id, "update", "hakedis_contract", contractId, `Sözleşme koşulları güncellendi: ${contract.contract_no}`, orgId, true),
+      ]);
+      return NextResponse.json({ ok: true }, { headers: noStore });
+    }
+
+    if (action === "release_retention") {
+      const contractId = cleanStr(body.contractId, 80);
+      const contract = await db.prepare("SELECT * FROM hakedis_contracts WHERE id = ? AND organization_id = ?").bind(contractId, orgId).first<HakedisContract>();
+      if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
+      const amount = assertInt(body.amountCents, "İade tutarı", { min: 1 });
+      const dueDate = body.dueDate ? assertDate(body.dueDate, "Vade") : null;
+      const note = cleanStr(body.note, 200);
+      if (!isMeaningfulNote(note)) throw new HakedisValidationError("Teminat iadesinin dayanağını en az 10 karakterle yazın (ör. geçici kabul tutanağı tarihi).");
+      const held = (await approvedDeductions(orgId, contractId)).retentionCents;
+      const id = createId("rcv");
+      const results = await db.batch([
+        db.prepare(`INSERT INTO receivables (id, organization_id, source_type, source_id, contract_id, debtor_name, description, currency, amount_cents, due_date, created_by)
+          SELECT ?, ?, 'hakedis_teminat', ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE (SELECT COALESCE(SUM(amount_cents), 0) FROM receivables WHERE organization_id = ? AND contract_id = ? AND source_type = 'hakedis_teminat') + ? <= ? RETURNING id`)
+          .bind(id, orgId, id, contractId, contract.employer_name, `${contract.contract_no} · Teminat iadesi: ${safeNote(note)}`, contract.currency, amount, dueDate, user.id, orgId, contractId, amount, held),
+        auditStatement(user.id, "create", "receivable", id, `${contract.contract_no} teminat iadesi alacağı: ${formatCents(amount, contract.currency)}. ${safeNote(note)}`, orgId, true),
+      ]);
+      if (!results[0].results?.length) throw new HakedisValidationError("İade tutarı, kesilen teminat bakiyesini aşamaz.", 409);
+      return NextResponse.json({ ok: true, id }, { status: 201, headers: noStore });
+    }
+
+    if (action === "save_tax_setting" || action === "delete_tax_setting") {
+      const kind = TAX_KINDS.find((value) => value === body.kind);
+      if (!kind) throw new HakedisValidationError("Geçersiz vergi ayarı.");
+      const effectiveFrom = assertDate(body.effectiveFrom, "Geçerlilik tarihi");
+      if (action === "delete_tax_setting") {
+        await db.batch([
+          db.prepare("DELETE FROM tax_settings WHERE organization_id = ? AND kind = ? AND effective_from = ?").bind(orgId, kind, effectiveFrom),
+          auditStatement(user.id, "delete", "tax_setting", kind, `${TAX_LABELS[kind]} ayarı silindi (geçerlilik ${effectiveFrom}).`, orgId, true),
+        ]);
+        return NextResponse.json({ ok: true }, { headers: noStore });
+      }
+      const value = kind === "tevkifat_alt_sinir" ? assertInt(body.value, "Alt sınır", { min: 1 }) : assertRateMpct(body.value, "Oran");
+      const source = cleanStr(body.source, 300);
+      if (source.length < 5) throw new HakedisValidationError("Kaynağı yazın (ör. Resmî Gazete tarihi ve sayısı veya mali müşavir görüşü).");
+      await db.batch([
+        db.prepare(`INSERT INTO tax_settings (organization_id, kind, effective_from, value, source, updated_by) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(organization_id, kind, effective_from) DO UPDATE SET value = excluded.value, source = excluded.source, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`)
+          .bind(orgId, kind, effectiveFrom, value, source, user.id),
+        auditStatement(user.id, "update", "tax_setting", kind, `${TAX_LABELS[kind]}: ${kind === "tevkifat_alt_sinir" ? formatCents(value) : formatRateMpct(value)}, geçerlilik ${effectiveFrom}, kaynak: ${source}`, orgId, true),
+      ]);
+      return NextResponse.json({ ok: true }, { headers: noStore });
+    }
+
     if (action === "create_report") {
       const contractId = cleanStr(body.contractId ?? body.contract_id, 80);
       const contract = await db
@@ -350,12 +497,8 @@ export async function POST(request: Request) {
         .bind(contractId, orgId)
         .first<HakedisContract>();
       if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
-
-      const periodStart = cleanStr(body.periodStart ?? body.period_start, 20);
-      const periodEnd = cleanStr(body.periodEnd ?? body.period_end, 20);
-      if (!periodStart || !periodEnd) {
-        throw new HakedisValidationError("Hak ediş dönemi başlangıç ve bitiş tarihleri zorunludur.");
-      }
+      if (contract.status !== "aktif") throw new HakedisValidationError("Yalnız aktif sözleşmeye hak ediş açılabilir.", 409);
+      const { periodStart, periodEnd } = assertPeriod(body.periodStart ?? body.period_start, body.periodEnd ?? body.period_end);
 
       const maxRow = await db
         .prepare("SELECT COALESCE(MAX(hakedis_no), 0) AS max_no FROM hakedis_reports WHERE organization_id = ? AND contract_id = ?")
@@ -378,7 +521,7 @@ export async function POST(request: Request) {
           .all<HakedisBoqItem>()
       ).results;
 
-      const prior = await getPriorApprovedQuantities(orgId, contractId, hakedisNo);
+      const prior = await getPriorApprovedQuantities(orgId, contractId, "");
       const inputLines = Array.isArray(body.measurements)
         ? (body.measurements as Array<Record<string, unknown>>)
         : [];
@@ -387,12 +530,19 @@ export async function POST(request: Request) {
         const boqItemId = cleanStr(row.boqItemId ?? row.boq_item_id, 80);
         if (!boqItemId) continue;
         inputMap.set(boqItemId, {
-          currentQtyMilli: assertInt(row.currentQtyMilli ?? row.current_qty_milli ?? 0, "Bu dönem miktarı", { min: 0 }),
+          currentQtyMilli: assertInt(row.currentQtyMilli ?? row.current_qty_milli ?? 0, "Bu dönem miktarı", { min: 0, max: MAX_QTY_MILLI }),
           note: cleanOptional(row.note, 300),
         });
       }
 
+      // Oran yalnız sözleşmede açılmışsa ve firma o gün için ayar girmişse gelir; aksi hâlde 0 kalır.
+      const stamp = contract.apply_stamp_tax ? await taxSettingOn(orgId, "damga", periodEnd) : null;
+      const withholding = contract.apply_withholding ? await taxSettingOn(orgId, "stopaj", periodEnd) : null;
+      const stampRateMpct = stamp?.value ?? 0;
+      const withholdingRateMpct = withholding?.value ?? 0;
       const calc = calculateHakedis({
+        stampRateMpct,
+        withholdingRateMpct,
         contractAmountCents: Number(contract.contract_amount_cents),
         prevCumulativeCents: prior.prevCumulativeCents,
         lines: boqItems.map((item) => {
@@ -414,6 +564,22 @@ export async function POST(request: Request) {
         tevkifatNum,
       });
 
+      const boqById = new Map(boqItems.map((item) => [item.id, item]));
+      const overruns = findOverruns({
+        items: calc.lines.map((line) => ({
+          boqItemId: line.boqItemId, pozNo: boqById.get(line.boqItemId)!.poz_no, description: boqById.get(line.boqItemId)!.description,
+          contractQtyMilli: Number(boqById.get(line.boqItemId)!.contract_qty_milli), cumulativeQtyMilli: line.cumulativeQtyMilli, currentQtyMilli: line.currentQtyMilli,
+        })),
+        contractAmountCents: Number(contract.contract_amount_cents), cumulativeGrossCents: calc.cumulativeGrossCents, priceDiffCents,
+      });
+      const overrunReason = cleanStr(body.overrunReason, 500);
+      if (overruns.length && (body.overrunApproved !== true || !isMeaningfulNote(overrunReason))) {
+        throw new HakedisValidationError("Girilen miktarlar sözleşmeyi aşıyor. Aşımı işaretleyip en az 10 karakterlik gerekçe yazın.", 409, "CONTRACT_QTY_OVERRUN", overruns);
+      }
+      if (contract.advance_total_cents !== null && advanceDeductionCents > Number(contract.advance_total_cents) - prior.approvedAdvanceCents) {
+        throw new HakedisValidationError("Avans mahsubu kalan avansı aşıyor.", 409, "ADVANCE_EXCEEDED");
+      }
+
       const reportId = createId("hkr");
       const statements = [
         db
@@ -421,8 +587,8 @@ export async function POST(request: Request) {
             `INSERT INTO hakedis_reports
              (id, organization_id, contract_id, hakedis_no, period_start, period_end, status,
               price_diff_cents, advance_deduction_cents, retention_bps, penalty_deduction_cents,
-              vat_rate, tevkifat_num, notes, prepared_by)
-             VALUES (?, ?, ?, ?, ?, ?, 'taslak', ?, ?, ?, ?, ?, ?, ?, ?)`,
+              vat_rate, tevkifat_num, notes, stamp_rate_mpct, withholding_rate_mpct, tax_source, overrun_reason, prepared_by)
+             VALUES (?, ?, ?, ?, ?, ?, 'taslak', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             reportId,
@@ -438,6 +604,10 @@ export async function POST(request: Request) {
             vatRate,
             tevkifatNum,
             notes,
+            stampRateMpct,
+            withholdingRateMpct,
+            await taxSourceText(orgId, periodEnd, stampRateMpct, withholdingRateMpct),
+            overruns.length ? overrunReason : null,
             user.id,
           ),
         ...calc.lines.map((line) =>
@@ -480,8 +650,9 @@ export async function POST(request: Request) {
     throw new HakedisValidationError("Bilinmeyen işlem türü.");
   } catch (error) {
     if (error instanceof HakedisValidationError) {
-      return NextResponse.json({ error: error.message }, { status: error.status, headers: noStore });
+      return NextResponse.json({ error: error.message, ...(error.code ? { code: error.code } : {}), ...(Array.isArray(error.details) ? { overruns: error.details } : {}) }, { status: error.status, headers: noStore });
     }
+    if (/UNIQUE/i.test(String(error))) return NextResponse.json({ error: "Aynı anda başka bir dönem açıldı. Yenileyip tekrar deneyin." }, { status: 409, headers: noStore });
     return NextResponse.json({ error: "Hak ediş işlemi tamamlanamadı." }, { status: 500, headers: noStore });
   }
 }

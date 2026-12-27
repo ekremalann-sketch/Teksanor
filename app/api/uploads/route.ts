@@ -54,13 +54,14 @@ export async function POST(request: Request) {
   try { await requireAttachmentRecord(user, context.organization, recordType, recordId); }
   catch { return NextResponse.json({error:"Belge kaydına erişim reddedildi."},{status:403}); }
   let scanStatus;
-  // T9: servis işine saha fotoğrafı — tarayıcıda yeniden kodlanmış WebP, bayt düzeyinde doğrulanır; tarama hizmeti gerekmez.
-  const photo=form.get("kind")==="photo"&&recordType==="work_order";
+  // T9: servis işine saha fotoğrafı — tarayıcıda yeniden kodlanmış, ek bilgisi silinmiş görsel; tarama hizmeti gerekmez.
+  // İşe eklenen her görsel, hangi düğmeyle gelirse gelsin konum/cihaz bilgisi taşıyamaz.
+  const photo=recordType==="work_order"&&file.type.startsWith("image/")&&(form.get("kind")==="photo"||scannerConfigured());
   // #70 incelemesi: istemcinin "photo" demesi taramayı atlatmaz. Tarama hizmeti varsa fotoğraf da taranır;
-  // yoksa yalnız katı yapı denetiminden (tek parçalı basit WebP, ek veri yok) geçen dosya kabul edilir.
+  // yoksa yalnız katı yapı denetiminden (görüntü dışında parça ve ek veri yok) geçen dosya kabul edilir.
   if(photo){const p=acceptPhoto(file.type,file.size,buffer);if(!p.ok)return NextResponse.json({error:p.error},{status:400});
    if(scannerConfigured()){try{scanStatus=await scanMalware(buffer,file.type);}catch(e){return NextResponse.json({error:"Dosya taranamadı."},{status:503});}}
-   else scanStatus="webp_structural";}
+   else scanStatus="photo_structural";}
   else{try{scanStatus=await scanMalware(buffer,file.type);}catch(e){return NextResponse.json({error:"Dosya taranamadı."},{status:503});}}
   const id = createId("file");
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-").slice(-120);

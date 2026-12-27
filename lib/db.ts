@@ -1,5 +1,6 @@
 import { initializeService } from "./service";
 import { requestSafeInitializer } from "./request-safe-initializer";
+import { acceptanceColumns, acceptanceTables } from "./acceptance-schema";
 import { env } from "cloudflare:workers";
 
 type Statement = {
@@ -608,17 +609,34 @@ const brandingColumns = [
   "iban",
 ] as const;
 
-const ensureHakedisAndBranding = requestSafeInitializer(async (database: Database) => {
-  const cols = await database.prepare("PRAGMA table_info(organization_profiles)").all<{ name: string }>();
-  const existing = new Set(cols.results.map((c) => c.name));
-  for (const col of brandingColumns) {
-    if (!existing.has(col)) {
-      await database.prepare(`ALTER TABLE organization_profiles ADD COLUMN ${col} TEXT`).run();
+/**
+ * Eksik sütunları ekler. İki sunucu örneği ilk açılışta aynı sütunu aynı anda eklemeye çalışabilir;
+ * geride kalan "duplicate column name" alır. Sütun zaten istenen hâlde olduğundan bu hata güvenle geçilir.
+ */
+export async function addMissingColumns(database: Database, table: string, columns: readonly (readonly [string, string])[]) {
+  const found = (await database.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>()).results.map((c) => c.name);
+  if (!found.length) return;
+  for (const [name, definition] of columns) {
+    if (found.includes(name)) continue;
+    try {
+      await database.prepare(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`).run();
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error))) throw error;
     }
   }
+}
+
+const ensureHakedisAndBranding = requestSafeInitializer(async (database: Database) => {
+  await addMissingColumns(database, "organization_profiles", brandingColumns.map((name) => [name, "TEXT"] as const));
   for (const statement of hakedisSchemaStatements) {
     await database.prepare(statement).run();
   }
+});
+
+// 27.12.2026 paketi: yalnız eklemeli. Tablolar db/migrations/20261227_kabul_duzeltmeleri.sql ile aynıdır.
+const ensureAcceptancePackage = requestSafeInitializer(async (database: Database) => {
+  for (const statement of acceptanceTables) await database.prepare(statement).run();
+  for (const [table, columns] of acceptanceColumns) await addMissingColumns(database, table, columns);
 });
 
 export async function ensureSchema() {
@@ -626,6 +644,7 @@ export async function ensureSchema() {
   await ensureDatabaseSchema(database);
   await ensureAssetTypes(database);
   await ensureHakedisAndBranding(database);
+  await ensureAcceptancePackage(database);
 }
 
 async function checkSchemaVersion(database: Database) {

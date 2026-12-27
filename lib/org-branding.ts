@@ -1,4 +1,5 @@
 import { ensureSchema, getDb } from "./db";
+import { imageSize } from "./photo-policy";
 
 export const MAX_LOGO_BYTES = 512 * 1024;
 export const ALLOWED_LOGO_MIMES = ["image/png", "image/jpeg", "image/webp"] as const;
@@ -122,6 +123,13 @@ export function validateLogoUpload(
     throw new BrandingValidationError("Dosya içeriği bildirilen görsel türüyle eşleşmiyor.", 400);
   }
 
+  // İlk baytlar yeterli değildir: dosya baştan sona geçerli bir görsel olmalı ve sonunda ek veri taşımamalı.
+  const exact = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const dimensions = imageSize(detectedMime, exact, { allowMetadata: true });
+  if (!dimensions || dimensions.width > 6000 || dimensions.height > 6000) {
+    throw new BrandingValidationError("Logo dosyası bozuk veya geçerli bir görsel değil. PNG, JPEG ya da WebP olarak yeniden kaydedip deneyin.", 400);
+  }
+
   const dataUrl = `data:${detectedMime};base64,${bytesToBase64(bytes)}`;
   return { mime: detectedMime, dataUrl, sizeBytes: bytes.length };
 }
@@ -189,4 +197,12 @@ export async function getOrganizationBranding(organizationId: string, fallbackNa
     bank_name: row?.bank_name ?? null,
     iban: row?.iban ?? null,
   };
+}
+
+/** Banka hesabını görebilen yetki profilleri: ödeme alan ve firma bilgisini yöneten roller. */
+export const BANK_VIEW_PROFILES: readonly string[] = ["owner", "company_admin", "ceo", "finance"];
+
+/** Banka ve IBAN bilgisi yalnız yetkili profillere döner; diğer çalışanlar logo ve unvanı görür. */
+export function withoutBankDetails<T extends { iban?: unknown; bank_name?: unknown }>(profile: T): T {
+  return { ...profile, iban: null, bank_name: null };
 }

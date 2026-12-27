@@ -30,14 +30,31 @@ export class HakedisValidationError extends Error {
   }
 }
 
+/** Tek bir tutar için üst sınır: 1 trilyon (kuruş cinsinden). Üstü yazım hatası sayılır. */
+export const MAX_AMOUNT_CENTS = 100_000_000_000_000;
+/** Tek bir metraj için üst sınır: 1 milyar birim (binde bir cinsinden). */
+export const MAX_QTY_MILLI = 1_000_000_000_000;
+
+export const EMPLOYER_TYPES = ["ozel", "kamu"] as const;
+export type EmployerType = (typeof EMPLOYER_TYPES)[number];
+export const CONTRACT_KINDS = ["birim_fiyat", "goturu_bedel"] as const;
+export type ContractKind = (typeof CONTRACT_KINDS)[number];
+
 export type OverrunItem = {
+  kind: "miktar" | "sozlesme_disi" | "bedel" | "fiyat_farki";
   boqItemId: string;
   pozNo: string;
   description: string;
   contractQtyMilli: number;
   cumulativeQtyMilli: number;
-  overrunPct: number;
+  /** Sözleşme değerine oran (%); sözleşme değeri 0 ise null. */
+  overrunPct: number | null;
 };
+
+/** Aşım satırının kısa yazımı: "15.120: %111,65" veya "15.130: sözleşmede miktarı yok". */
+export function overrunLabel(item: OverrunItem): string {
+  return `${item.pozNo}: ${item.overrunPct === null ? (item.kind === "bedel" ? "sözleşme bedeli girilmemiş" : "sözleşmede miktarı yok") : formatPercentTr(item.overrunPct)}`;
+}
 
 export function findQuantityOverruns(
   items: Array<{
@@ -48,12 +65,70 @@ export function findQuantityOverruns(
     cumulativeQtyMilli: number;
   }>,
 ): OverrunItem[] {
+  // Sözleşme miktarı 0 olan pozda yapılan her iş sözleşme dışıdır; o da aşım sayılır.
   return items
-    .filter((item) => item.contractQtyMilli > 0 && item.cumulativeQtyMilli > item.contractQtyMilli)
+    .filter((item) => item.cumulativeQtyMilli > item.contractQtyMilli)
     .map((item) => ({
       ...item,
-      overrunPct: Math.round((item.cumulativeQtyMilli * 10000) / item.contractQtyMilli) / 100,
+      kind: item.contractQtyMilli > 0 ? "miktar" as const : "sozlesme_disi" as const,
+      overrunPct: item.contractQtyMilli > 0 ? Math.round((item.cumulativeQtyMilli * 10000) / item.contractQtyMilli) / 100 : null,
     }));
+}
+
+/**
+ * Poz miktarlarının yanında sözleşme bedelini ve olağan dışı fiyat farkını da denetler.
+ * Yalnız bu dönemde iş yazılan pozlar sayılır; önceki dönemde onaylanmış aşım yeniden sorulmaz.
+ */
+export function findOverruns(input: {
+  items: Array<Parameters<typeof findQuantityOverruns>[0][number] & { currentQtyMilli: number }>;
+  contractAmountCents: number;
+  cumulativeGrossCents: number;
+  priceDiffCents: number;
+}): OverrunItem[] {
+  const amount = (kind: "bedel" | "fiyat_farki", pozNo: string, description: string, value: number): OverrunItem => ({
+    kind, boqItemId: `_${kind}`, pozNo, description, contractQtyMilli: 0, cumulativeQtyMilli: 0,
+    overrunPct: input.contractAmountCents > 0 ? Math.round((value / input.contractAmountCents) * 10000) / 100 : null,
+  });
+  const working = input.items.filter((item) => item.currentQtyMilli > 0);
+  const list = findQuantityOverruns(working.map(({ boqItemId, pozNo, description, contractQtyMilli, cumulativeQtyMilli }) => ({ boqItemId, pozNo, description, contractQtyMilli, cumulativeQtyMilli })));
+  if (working.length && input.cumulativeGrossCents > input.contractAmountCents) list.push(amount("bedel", "Sözleşme bedeli", "Kümülatif iş tutarı sözleşme bedelini aşıyor", input.cumulativeGrossCents));
+  if (input.priceDiffCents > input.contractAmountCents) list.push(amount("fiyat_farki", "Fiyat farkı", "Fiyat farkı sözleşme bedelinden büyük", input.priceDiffCents));
+  return list;
+}
+
+/**
+ * Kamu işinde iş artışı BİLGİ uyarısı. Kaynak: 4735 sayılı Kanun m.24 (götürü bedelde %10, birim fiyatta %20;
+ * birim fiyatlı yapım işlerinde Cumhurbaşkanı kararıyla %40; %80 altında kalan işte ayrı hüküm).
+ * Hukuki hüküm vermez, kaydı engellemez; değerlendirme idare ve hukuk danışmanınındır.
+ */
+export function publicWorkNotice(input: { employerType: string | null | undefined; contractKind: string | null | undefined; contractAmountCents: number; cumulativeGrossCents: number }) {
+  if (input.employerType !== "kamu" || input.contractAmountCents <= 0) return null;
+  const increasePct = Math.round(((input.cumulativeGrossCents - input.contractAmountCents) / input.contractAmountCents) * 10000) / 100;
+  if (increasePct <= 0) return null;
+  const limit = input.contractKind === "goturu_bedel" ? 10 : 20;
+  const source = "Kaynak: 4735 sayılı Kanun m.24";
+  const kind = limit === 10 ? "götürü bedel" : "birim fiyat";
+  if (increasePct <= limit) {
+    return { level: "bilgi" as const, increasePct, text: `Kamu işi: iş artışı sözleşme bedelinin ${formatPercentTr(increasePct)}'i. ${kind} sözleşmede anılan sınır %${limit}. İdarenin iş artışı onayını (olur yazısı no ve tarihi) gerekçeye yazın. ${source}.` };
+  }
+  return { level: "uyari" as const, increasePct, text: `Kamu işi: iş artışı ${formatPercentTr(increasePct)}, ${kind} sözleşmede anılan %${limit} sınırının üstünde.${limit === 20 ? " Birim fiyatlı yapım işlerinde Cumhurbaşkanı kararıyla %40'a kadar artış öngörülür." : ""} Devam etmeden idare ve hukuk danışmanına sorun. ${source}.` };
+}
+
+/** Takvimde var olan YYYY-AA-GG tarihi (1990–2100). */
+export function assertDate(value: unknown, fieldLabel: string): string {
+  const text = String(value ?? "").trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T00:00:00Z`) : null;
+  if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== text || text < "1990-01-01" || text > "2100-12-31") {
+    throw new HakedisValidationError(`${fieldLabel} geçerli bir tarih olmalıdır.`);
+  }
+  return text;
+}
+
+export function assertPeriod(start: unknown, end: unknown): { periodStart: string; periodEnd: string } {
+  const periodStart = assertDate(start, "Dönem başlangıcı");
+  const periodEnd = assertDate(end, "Dönem bitişi");
+  if (periodEnd < periodStart) throw new HakedisValidationError("Dönem bitişi başlangıçtan önce olamaz.");
+  return { periodStart, periodEnd };
 }
 
 export type OrganizationBrandingInfo = {
@@ -86,6 +161,12 @@ export type HakedisContract = {
   default_vat_rate: VatRate;
   default_tevkifat_num: TevkifatNum;
   default_retention_bps: number;
+  employer_type: EmployerType;
+  contract_kind: ContractKind;
+  advance_total_cents: number | null;
+  payment_terms_days: number | null;
+  apply_stamp_tax: number;
+  apply_withholding: number;
   status: ContractStatus;
   created_by: string | null;
   created_at: string;
@@ -124,6 +205,13 @@ export type HakedisReport = {
   decided_by: string | null;
   decision_note: string | null;
   decided_at: string | null;
+  stamp_rate_mpct: number;
+  withholding_rate_mpct: number;
+  tax_source: string | null;
+  overrun_reason: string | null;
+  overrun_approved_by: string | null;
+  overrun_approved_at: string | null;
+  version: number;
   created_at: string;
   updated_at: string;
 };
@@ -170,6 +258,9 @@ export type HakedisCalculationInput = {
   advanceDeductionCents: number;
   retentionBps: number;
   penaltyDeductionCents: number;
+  /** Oranlar binde bir yüzde cinsindendir: 948 = %0,948 (binde 9,48), 5000 = %5. */
+  stampRateMpct?: number;
+  withholdingRateMpct?: number;
   vatRate: VatRate;
   tevkifatNum: TevkifatNum;
 };
@@ -191,6 +282,10 @@ export type HakedisCalculation = {
   retentionCents: number;
   advanceDeductionCents: number;
   penaltyDeductionCents: number;
+  stampRateMpct: number;
+  stampTaxCents: number;
+  withholdingRateMpct: number;
+  withholdingCents: number;
   totalDeductionsCents: number;
   netPayableCents: number;
 };
@@ -213,12 +308,21 @@ export type HakedisDetailBundle = {
   >;
   totals: HakedisCalculation;
   branding: OrganizationBrandingInfo;
+  overruns: OverrunItem[];
+  overrunApprovedByName: string | null;
+  publicNotice: ReturnType<typeof publicWorkNotice>;
+  tevkifatLimit: { value: number; effective_from: string; source: string } | null;
+  balances: { advanceTotalCents: number | null; advanceUsedCents: number; retentionHeldCents: number; retentionReleasedCents: number };
+  editorIds: string[];
 };
 
 export function assertInt(value: unknown, fieldLabel: string, opts?: { min?: number; max?: number }): number {
   const num = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(num) || !Number.isInteger(num)) {
     throw new HakedisValidationError(`${fieldLabel} tam sayı olmalıdır.`);
+  }
+  if (!Number.isSafeInteger(num) || Math.abs(num) > (opts?.max ?? MAX_AMOUNT_CENTS)) {
+    throw new HakedisValidationError(opts?.max !== undefined ? `${fieldLabel} en fazla ${opts.max} olabilir.` : `${fieldLabel} izin verilen üst sınırı aşıyor.`);
   }
   if (opts?.min !== undefined && num < opts.min) {
     throw new HakedisValidationError(`${fieldLabel} en az ${opts.min} olmalıdır.`);
@@ -249,6 +353,14 @@ export function assertRetentionBps(value: unknown): number {
   return assertInt(value, "Teminat kesintisi oranı (bps)", { min: 0, max: 10000 });
 }
 
+export function assertRateMpct(value: unknown, label: string): number {
+  return assertInt(value, label, { min: 0, max: 100_000 });
+}
+
+export function formatRateMpct(mpct: number): string {
+  return `%${(mpct / 1000).toLocaleString("tr-TR", { minimumFractionDigits: 0, maximumFractionDigits: 3 })}`;
+}
+
 export function assertUnit(value: unknown): HakedisUnit {
   const str = String(value ?? "").trim();
   if (!(ALLOWED_UNITS as readonly string[]).includes(str)) {
@@ -269,6 +381,7 @@ export function computeLineAmountCents(qtyMilli: number, unitPriceCents: number)
   const product = BigInt(qtyMilli) * BigInt(unitPriceCents);
   const abs = product < 0n ? -product : product;
   const rounded = (abs + 500n) / 1000n;
+  if (rounded > BigInt(MAX_AMOUNT_CENTS)) throw new HakedisValidationError("Miktar ile birim fiyatın çarpımı izin verilen üst sınırı aşıyor.");
   const signed = product < 0n ? -rounded : rounded;
   return Number(signed);
 }
@@ -283,8 +396,8 @@ export function calculateHakedis(input: HakedisCalculationInput): HakedisCalcula
   const tevkifatNum = assertTevkifatNum(input.tevkifatNum);
 
   const lines: HakedisCalcLineResult[] = input.lines.map((line) => {
-    const prevQtyMilli = assertInt(line.prevQtyMilli, "Önceki miktar", { min: 0 });
-    const currentQtyMilli = assertInt(line.currentQtyMilli, "Bu dönem miktarı", { min: 0 });
+    const prevQtyMilli = assertInt(line.prevQtyMilli, "Önceki miktar", { min: 0, max: MAX_QTY_MILLI });
+    const currentQtyMilli = assertInt(line.currentQtyMilli, "Bu dönem miktarı", { min: 0, max: MAX_QTY_MILLI });
     const unitPriceCents = assertInt(line.unitPriceCents, "Birim fiyat", { min: 0 });
     const cumulativeQtyMilli = prevQtyMilli + currentQtyMilli;
     const prevAmountCents =
@@ -320,7 +433,13 @@ export function calculateHakedis(input: HakedisCalculationInput): HakedisCalcula
   const tevkifatCents = Math.round((vatCents * tevkifatNum) / 10);
   const payableVatCents = vatCents - tevkifatCents;
   const retentionCents = Math.round((subtotalWithPriceDiffCents * retentionBps) / 10000);
-  const totalDeductionsCents = advanceDeductionCents + retentionCents + penaltyDeductionCents;
+  // Damga vergisi ve stopaj, KDV hariç dönem tutarı üzerinden; oranı firma ayarından gelir, 0 ise satır etkisizdir.
+  const stampRateMpct = assertRateMpct(input.stampRateMpct ?? 0, "Damga vergisi oranı");
+  const withholdingRateMpct = assertRateMpct(input.withholdingRateMpct ?? 0, "Stopaj oranı");
+  const taxable = Math.max(0, subtotalWithPriceDiffCents);
+  const stampTaxCents = Math.round((taxable * stampRateMpct) / 100_000);
+  const withholdingCents = Math.round((taxable * withholdingRateMpct) / 100_000);
+  const totalDeductionsCents = advanceDeductionCents + retentionCents + penaltyDeductionCents + stampTaxCents + withholdingCents;
   const netPayableCents = subtotalWithPriceDiffCents + payableVatCents - totalDeductionsCents;
 
   return {
@@ -340,6 +459,10 @@ export function calculateHakedis(input: HakedisCalculationInput): HakedisCalcula
     retentionCents,
     advanceDeductionCents,
     penaltyDeductionCents,
+    stampRateMpct,
+    stampTaxCents,
+    withholdingRateMpct,
+    withholdingCents,
     totalDeductionsCents,
     netPayableCents,
   };

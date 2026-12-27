@@ -21,13 +21,14 @@ import {
   ALLOWED_UNITS,
   ALLOWED_VAT_RATES,
   calculateHakedis,
-  findQuantityOverruns,
+  findOverruns,
   formatCents,
   formatDeductionCents,
   formatIbanDisplay as formatIban,
   formatMilli,
   formatPercentTr,
   hakedisStatusLabel,
+  overrunLabel,
   tevkifatLabel,
   type HakedisBoqItem,
   type HakedisContract,
@@ -91,6 +92,7 @@ export default function HakedisWorkspace() {
   const [draftNotes, setDraftNotes] = useState("");
   const [overrunApproved, setOverrunApproved] = useState(false);
   const [overrunReason, setOverrunReason] = useState("");
+  const [overrunDecision, setOverrunDecision] = useState(false);
 
   async function apiFetch(path: string, init?: RequestInit) {
     const orgId = data?.organization.id || storedOrganization();
@@ -155,7 +157,8 @@ export default function HakedisWorkspace() {
       setDraftPenalty(String(Number(json.report.penalty_deduction_cents) / 100));
       setDraftNotes(json.report.notes ?? "");
       setOverrunApproved(false);
-      setOverrunReason("");
+      setOverrunDecision(false);
+      setOverrunReason(json.report.overrun_reason ?? "");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Hak ediş detayı yüklenemedi.");
     }
@@ -200,6 +203,8 @@ export default function HakedisWorkspace() {
         advanceDeductionCents: Math.max(0, toCents(draftAdvance)),
         retentionBps,
         penaltyDeductionCents: Math.max(0, toCents(draftPenalty)),
+        stampRateMpct: Number(detail.report.stamp_rate_mpct),
+        withholdingRateMpct: Number(detail.report.withholding_rate_mpct),
         vatRate: draftVat,
         tevkifatNum: draftTevkifat,
       });
@@ -210,15 +215,20 @@ export default function HakedisWorkspace() {
 
   const liveOverruns = useMemo(() => {
     if (!detail || !liveTotals) return [];
-    return findQuantityOverruns(
-      detail.measurements.map((m, idx) => ({
+    if (detail.report.status === "onaylandi" || detail.report.status === "onay_bekliyor") return detail.overruns;
+    return findOverruns({
+      items: detail.measurements.map((m, idx) => ({
         boqItemId: m.boq_item_id,
         pozNo: m.poz_no,
         description: m.description,
         contractQtyMilli: Number(m.contract_qty_milli),
         cumulativeQtyMilli: liveTotals.lines[idx]?.cumulativeQtyMilli ?? Number(m.cumulative_qty_milli),
+        currentQtyMilli: liveTotals.lines[idx]?.currentQtyMilli ?? Number(m.current_qty_milli),
       })),
-    );
+      contractAmountCents: Number(detail.contract.contract_amount_cents),
+      cumulativeGrossCents: liveTotals.cumulativeGrossCents,
+      priceDiffCents: liveTotals.priceDiffCents,
+    });
   }, [detail, liveTotals]);
 
   async function handleCreateContract(event: FormEvent<HTMLFormElement>) {
@@ -380,12 +390,16 @@ export default function HakedisWorkspace() {
         body: JSON.stringify({
           action,
           decisionNote: action === "reject" ? rejectNote.trim() : undefined,
-          overrunApproved: action === "submit" && liveOverruns.length > 0 ? overrunApproved : undefined,
+          overrunApproved: liveOverruns.length === 0 ? undefined : action === "submit" ? overrunApproved : action === "approve" ? overrunDecision : undefined,
           overrunReason: action === "submit" && liveOverruns.length > 0 ? overrunReason.trim() : undefined,
         }),
       });
-      const json = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(json.error || "İşlem tamamlanamadı.");
+      const json = (await res.json()) as { error?: string; code?: string };
+      if (!res.ok) {
+        // Tutar bu arada değiştiyse güncel hesap ekrana gelmeden yeni karar istenmez.
+        if (["PREVIOUS_CHANGED", "REPORT_CHANGED"].includes(json.code ?? "")) await loadList(selectedContractId, detail.report.id);
+        throw new Error(json.error || "İşlem tamamlanamadı.");
+      }
       setRejectNote("");
       const labels: Record<typeof action, string> = {
         submit: "Hak ediş onaya gönderildi.",
@@ -427,7 +441,7 @@ export default function HakedisWorkspace() {
   const isSelfActor =
     !!detail &&
     !!data?.user.id &&
-    (detail.report.prepared_by === data.user.id || detail.report.submitted_by === data.user.id);
+    (detail.report.prepared_by === data.user.id || detail.report.submitted_by === data.user.id || detail.editorIds.includes(data.user.id));
 
   return (
     <CorporateShell
@@ -467,10 +481,7 @@ export default function HakedisWorkspace() {
                 <button
                   type="button"
                   className="hk-btn hk-btn-primary"
-                  onClick={() => {
-                    setTab("print");
-                    setTimeout(() => window.print(), 120);
-                  }}
+                  onClick={() => window.print()}
                 >
                   <Printer size={16} /> Resmi PDF Çıktı Al
                 </button>
@@ -558,7 +569,7 @@ export default function HakedisWorkspace() {
         ) : (
           <div className="hk-grid-main">
             {/* Left sidebar: Contracts & Reports */}
-            <aside className="hk-card hk-no-print">
+            <aside className="hk-card hk-picker hk-no-print">
               <div className="hk-card-head">
                 <h2>Sözleşmeler ({data?.contracts.length ?? 0})</h2>
               </div>
@@ -746,11 +757,11 @@ export default function HakedisWorkspace() {
                       {detail.report.status === "onay_bekliyor" && (
                         isSelfActor ? (
                           <span className="hk-muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                            <ShieldAlert size={16} /> Görevler ayrılığı: Hazırlayan/gönderen kendi hak edişini onaylayamaz.
+                            <ShieldAlert size={16} /> Görevler ayrılığı: hazırlayan, düzenleyen veya gönderen kişi onaylayamaz.
                           </span>
                         ) : (
                           <>
-                            <button type="button" className="hk-btn hk-btn-success" disabled={saving} onClick={() => void handleWorkflowAction("approve")}>
+                            <button type="button" className="hk-btn hk-btn-success" disabled={saving || (liveOverruns.length > 0 && !overrunDecision)} onClick={() => void handleWorkflowAction("approve")}>
                               <CheckCircle2 size={15} /> Onayla ve Kilitle
                             </button>
                             <button type="button" className="hk-btn hk-btn-danger" disabled={saving} onClick={() => void handleWorkflowAction("reject")}>
@@ -775,6 +786,17 @@ export default function HakedisWorkspace() {
                       </div>
                     )}
                   </section>
+
+                  {isLocked && liveOverruns.length > 0 && (
+                    <section className="hk-overrun-box hk-no-print" role={detail.report.status === "onay_bekliyor" ? "alert" : "note"}>
+                      <strong><AlertTriangle size={16} aria-hidden="true" /> Bu hak edişte sözleşme aşımı var</strong>
+                      <ul>{liveOverruns.map((o) => <li key={o.boqItemId}>{overrunLabel(o)} — {o.description}</li>)}</ul>
+                      <p className="hk-muted">Hazırlayanın gerekçesi: <b>{detail.report.overrun_reason || "Yazılmamış"}</b></p>
+                      {detail.report.status === "onaylandi"
+                        ? <p className="hk-muted">Aşımı onaylayan: <b>{detail.overrunApprovedByName || "Kayıtlı değil"}</b></p>
+                        : !isSelfActor && <label className="hk-overrun-check"><input type="checkbox" checked={overrunDecision} onChange={(e) => setOverrunDecision(e.target.checked)} /><span>Aşımı ve gerekçesini inceledim, aşımı onaylıyorum</span></label>}
+                    </section>
+                  )}
 
                   {/* Configurable Tax & Deductions */}
                   <section className="hk-card hk-no-print">
@@ -826,11 +848,10 @@ export default function HakedisWorkspace() {
                     {liveOverruns.length > 0 && !isLocked && (
                       <div className="hk-overrun-box" role="alert">
                         <strong>
-                          <AlertTriangle size={16} aria-hidden="true" /> Sözleşme miktarı aşımı tespit edildi (
-                          {liveOverruns.map((o) => `${o.pozNo}: ${formatPercentTr(o.overrunPct)}`).join(", ")})
+                          <AlertTriangle size={16} aria-hidden="true" /> Sözleşme aşımı var ({liveOverruns.map(overrunLabel).join(", ")})
                         </strong>
                         <p className="hk-muted">
-                          Kümülatif miktar sözleşme keşif miktarını aşıyor. Kaydetmek veya onaya göndermek için aşım onayı ve en az 10 karakterlik gerekçe zorunludur.
+                          Kaydetmek ve onaya göndermek için gerekçe yazın. Aşımı, hak edişi onaylayan kişi onaylar.
                         </p>
                         <label className="hk-overrun-check">
                           <input
@@ -838,7 +859,7 @@ export default function HakedisWorkspace() {
                             checked={overrunApproved}
                             onChange={(e) => setOverrunApproved(e.target.checked)}
                           />
-                          <span>Sözleşme miktarı aşımını kontrol ettim ve onaylıyorum</span>
+                          <span>Aşımı gördüm, miktarları kontrol ettim</span>
                         </label>
                         <input
                           className="hk-overrun-reason"
@@ -926,8 +947,8 @@ export default function HakedisWorkspace() {
               )}
 
               {/* Official A4 Printable Document (shown on Print tab AND always rendered for print) */}
-              {detail && liveTotals && tab === "print" && (
-                <article className="hk-print-sheet">
+              {detail && liveTotals && (
+                <article className={`hk-print-sheet ${tab === "print" ? "" : "hk-print-only"}`}>
                   <header className="hk-antet">
                     <div>
                       {detail.branding.logo_data_url ? (

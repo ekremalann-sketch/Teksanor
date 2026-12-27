@@ -1,5 +1,6 @@
 import {TECHNICAL_SERVICE_FLOW,transitionsOf} from "@/lib/flow-definition";
-import {getDb,type Database} from "./db";
+import {addMissingColumns,getDb,type Database} from "./db";
+import {serviceAcceptanceColumns} from "./acceptance-schema";
 import {requestSafeInitializer} from "./request-safe-initializer";
 import {serviceQuoteSchema} from "./service-quotes";
 import {servicePartSchemas} from "./service-parts";
@@ -87,6 +88,7 @@ const initializeServiceColumns=requestSafeInitializer(async(db:Database)=>{
    try{await db.prepare("ALTER TABLE service_approvals ADD COLUMN signature_path TEXT").run();}
    catch(e){if(!/duplicate column/i.test(String(e)))throw e;} // eşzamanlı ilk istek
   }
+  for(const [table,columns] of serviceAcceptanceColumns)await addMissingColumns(db,table,columns);
  });
 export function ensureServiceColumns(db:Database=getDb()){
  return initializeServiceColumns(db);

@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { auditStatement, ensureSchema, getDb } from "@/lib/db";
+import { getMemberAccess } from "@/lib/access";
 import {
+  BANK_VIEW_PROFILES,
   BrandingValidationError,
   MAX_LOGO_BYTES,
   base64ToBytes,
   getOrganizationBranding,
   parseDataUrlLogo,
   validateLogoUpload,
+  withoutBankDetails,
 } from "@/lib/org-branding";
 import { rejectCrossSiteMutation } from "@/lib/security";
 import { canManageOrganization, requireOrganization } from "@/lib/tenancy";
@@ -24,7 +27,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Çalışma alanına erişim reddedildi." }, { status: 403, headers: noStore });
   }
   const branding = await getOrganizationBranding(context.organization.id, context.organization.name);
-  return NextResponse.json({ branding }, { headers: noStore });
+  const access = await getMemberAccess(user, context.organization);
+  return NextResponse.json({ branding: BANK_VIEW_PROFILES.includes(access.profile) ? branding : withoutBankDetails(branding) }, { headers: noStore });
 }
 
 export async function POST(request: Request) {
