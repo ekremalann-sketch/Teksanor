@@ -39,6 +39,9 @@ import { contractActivity, hakedisCenterAction, readBoqValues } from "@/lib/hake
 import { resolveReportKind } from "@/lib/hakedis-input";
 import { CONTRACT_TYPES, counterparty, isPayer, TYPE_INFO, type ContractType } from "@/lib/hakedis-types";
 import { todayTr } from "@/lib/format-tr";
+import { buildListWorkbook, buildTemplateWorkbook } from "@/lib/hakedis-export";
+import { cleanFilter, filterContracts, summarizeContract, type FilterBalance } from "@/lib/hakedis-filter";
+import { IMPORT_KINDS, type ImportKind } from "@/lib/hakedis-import";
 import { getOrganizationBranding } from "@/lib/org-branding";
 import { rejectCrossSiteMutation } from "@/lib/security";
 import { canManageOrganization, requireOrganization } from "@/lib/tenancy";
@@ -117,7 +120,7 @@ export async function GET(request: Request) {
   const summary = params.get("summary") === "1";
   if (params.get("library") !== null) {
     const like = `%${params.get("library")!.trim().slice(0, 80).replace(/[%_\\]/g, "\\$&")}%`;
-    const rows = await db.prepare("SELECT * FROM hakedis_library WHERE organization_id = ? AND (poz_no LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR section LIKE ? ESCAPE '\\') ORDER BY section, poz_no LIMIT 200").bind(orgId, like, like, like).all();
+    const rows = await db.prepare("SELECT * FROM hakedis_library WHERE organization_id = ? AND (poz_no LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR section LIKE ? ESCAPE '\\') ORDER BY section, poz_no LIMIT 2000").bind(orgId, like, like, like).all();
     return NextResponse.json({ library: rows.results }, { headers: noStore });
   }
 
@@ -223,6 +226,13 @@ export async function GET(request: Request) {
     return { ...report, totals };
   });
 
+  const file = (bytes: Uint8Array, name: string) => new Response(Buffer.from(bytes), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  const template = params.get("template");
+  if (template) {
+    if (!Object.hasOwn(IMPORT_KINDS, template)) return NextResponse.json({ error: "Şablon bulunamadı." }, { status: 404, headers: noStore });
+    return file(await buildTemplateWorkbook(template as ImportKind, contractIdFilter ? boqRes.results : []), `${template}-sablonu.xlsx`);
+  }
+
   const [templates, views, deductionTypes, balances, deductionTotals, activity, changes, overruns] = await Promise.all([
     db.prepare("SELECT id, name, kind, mapping_json FROM hakedis_import_templates WHERE organization_id = ? ORDER BY name").bind(orgId).all(),
     db.prepare("SELECT id, name, filter_json FROM hakedis_views WHERE organization_id = ? AND user_id = ? ORDER BY name").bind(orgId, user.id).all(),
@@ -239,6 +249,13 @@ export async function GET(request: Request) {
       JOIN hakedis_measurements m ON m.boq_item_id = b.id JOIN hakedis_reports r ON r.id = m.report_id AND r.status = 'onaylandi'
       WHERE b.organization_id = ? GROUP BY b.id HAVING done_milli > b.contract_qty_milli ORDER BY (done_milli * 1.0 / MAX(1, b.contract_qty_milli)) DESC LIMIT 20`).bind(orgId).all(),
   ]);
+
+  if (params.get("export") === "liste") {
+    let filter: unknown = {};
+    try { filter = JSON.parse(params.get("filter") ?? "{}"); } catch { return NextResponse.json({ error: "Süzgeç okunamadı." }, { status: 400, headers: noStore }); }
+    const rows = contractsRes.results.map((contract) => summarizeContract(contract, reports, balances.results as FilterBalance[], todayTr()));
+    return file(await buildListWorkbook(filterContracts(rows, cleanFilter(filter)), branding.brand_color), "hak-edis-listesi.xlsx");
+  }
 
   return NextResponse.json(
     {

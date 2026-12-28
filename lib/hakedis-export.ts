@@ -8,6 +8,9 @@ import {
   tevkifatLabel,
   type HakedisDetailBundle,
 } from "./hakedis";
+import { CONTRACT_STATUS_LABELS, type ContractSummary } from "./hakedis-filter";
+import { counterparty, isPayer, typeInfo } from "./hakedis-types";
+import { FIELD_LABELS, IMPORT_KINDS, KIND_FIELDS, type ImportKind } from "./hakedis-import";
 import { formatIban } from "./org-branding";
 
 const FORMULA_LEAD = /^[=+\-@\t\r]/;
@@ -142,7 +145,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   kapak.getCell("B3").alignment = { horizontal: "right", vertical: "middle" };
 
   kapak.addRow([]);
-  const titleRow = kapak.addRow([`RESMİ HAK EDİŞ RAPORU — HAK EDİŞ NO: ${report.hakedis_no}`]);
+  const titleRow = kapak.addRow([`${typeInfo(contract).document} — NO: ${report.hakedis_no}`]);
   kapak.mergeCells(`A${titleRow.number}:D${titleRow.number}`);
   titleRow.height = 30;
   titleRow.getCell(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: brandArgb } };
@@ -234,6 +237,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   styleHeaderRow(icmalHead, brandArgb);
 
   const neg = (cents: number) => (cents === 0 ? 0 : -cents / 100);
+  const extras = bundle.deductions ?? [], extraCents = totals.extraDeductionsCents ?? 0, priceRows = bundle.priceDiff?.rows.length ?? 0;
   const count = measurements.length, yesilTotalRow = 3 + count, metrajTotalRow = 3 + count;
   // İcmal satırı n, sayfada 4 + n numaralı satırdır. Oranlar C sütununda sayı olarak durur; değiştirilirse tutarlar yeniden hesaplanır.
   const icmalLines: Array<[string, string, ExcelJS.CellValue, ExcelJS.CellValue, boolean, string?]> = [
@@ -241,7 +245,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["2", "Önceki Hak Edişler Kümülatif Tutarı", "", calc(`'Yeşil Defter'!I${yesilTotalRow}`, totals.prevCumulativeCents), false],
     ["3", "Bu Dönem Yapılan İş Tutarı", "", calc(`Metraj!F${metrajTotalRow}`, totals.currentGrossCents), false],
     ["4", "Toplam Kümülatif Yapılan İş Tutarı", { formula: "IF(D5=0,0,D8/D5)", result: totals.contractCompletionPct / 100, date1904: false }, calc("D6+D7", totals.cumulativeGrossCents), true, "0.00%"],
-    ["5", "Fiyat Farkı", "", totals.priceDiffCents / 100, false],
+    ["5", "Fiyat Farkı", "", priceRows ? calc(`'Fiyat Farkı'!D${priceRows + 7}`, totals.priceDiffCents) : totals.priceDiffCents / 100, false],
     ["6", "Bu Dönem Hak Ediş Toplamı (KDV Matrahı)", "", calc("D7+D9", totals.subtotalWithPriceDiffCents), true],
     ["7", "Hesaplanan KDV", totals.vatRate / 100, calc("ROUND(D10*C11,2)", totals.vatCents), false, "0%"],
     ["8", "KDV Tevkifatı (İdarece Kesilen)", totals.tevkifatNum / 10, calc("-ROUND(D11*C12,2)", -totals.tevkifatCents), false, "?/10"],
@@ -250,7 +254,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["11", "Avans Mahsubu", "", neg(totals.advanceDeductionCents), false],
     ["12", "Damga Vergisi", totals.stampRateMpct / 100_000, calc("-ROUND(MAX(0,D10)*C16,2)", -totals.stampTaxCents), false, "0.000%"],
     ["13", "Stopaj (Gelir / Kurumlar Vergisi)", totals.withholdingRateMpct / 100_000, calc("-ROUND(MAX(0,D10)*C17,2)", -totals.withholdingCents), false, "0.000%"],
-    ["14", "Ceza / SGK / Diğer Kesintiler", "", neg(totals.penaltyDeductionCents), false],
+    ["14", "Ceza / SGK / Diğer Kesintiler", "", extras.length ? calc(`-(${totals.penaltyDeductionCents / 100}+'Diğer Kesintiler'!D${extras.length + 3})`, -(totals.penaltyDeductionCents + extraCents)) : neg(totals.penaltyDeductionCents), false],
     ["15", "Toplam Kesintiler", "", calc("SUM(D14:D18)", -totals.totalDeductionsCents), true],
     ["16", "NET ÖDENECEK HAK EDİŞ TUTARI", contract.currency, calc("D10+D13+D19", totals.netPayableCents), true],
   ];
@@ -415,7 +419,10 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
       sanitizeExcelCell(m.unit),
       { formula: `'Yeşil Defter'!F${3 + index}`, result: m.current_qty_milli / 1000, date1904: false },
       { formula: `'Yeşil Defter'!H${3 + index}`, result: m.unit_price_cents / 100, date1904: false },
-      calc(`ROUND(D${3 + index}*E${3 + index},2)`, m.current_amount_cents),
+      // Götürü satırda tutar toplam ilerleme yüzdesinden bulunur, önceki tutar düşülür.
+      m.line_kind === "goturu"
+        ? calc(`IF(D${3 + index}=0,0,ROUND('Yeşil Defter'!G${3 + index}*E${3 + index}/100,2)-'Yeşil Defter'!I${3 + index})`, m.current_amount_cents)
+        : calc(`ROUND(D${3 + index}*E${3 + index},2)`, m.current_amount_cents),
       sanitizeExcelCell(m.note || ""),
     ]);
     r.height = 20;
@@ -463,7 +470,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["Avans Mahsubu", "Sözleşme avansından düşülen", calc("-İcmal!D15", totals.advanceDeductionCents), false],
     ["Damga Vergisi", formatRateMpct(totals.stampRateMpct), calc("-İcmal!D16", totals.stampTaxCents), false],
     ["Stopaj", formatRateMpct(totals.withholdingRateMpct), calc("-İcmal!D17", totals.withholdingCents), false],
-    ["Ceza / SGK / Diğer Kesintiler", totals.penaltyDeductionCents ? "Dönem notuna bakınız" : "Yok", calc("-İcmal!D18", totals.penaltyDeductionCents), false],
+    ["Ceza / SGK / Diğer Kesintiler", extras.length ? "Diğer Kesintiler sayfasına bakınız" : totals.penaltyDeductionCents ? "Dönem notuna bakınız" : "Yok", calc("-İcmal!D18", totals.penaltyDeductionCents + extraCents), false],
     ["TOPLAM KESİNTİ (Tevkifat Hariç)", "Net ödemeden düşülen", calc("SUM(C4:C8)", totals.totalDeductionsCents), true],
     ["NET ÖDENECEK TUTAR", sanitizeExcelCell(formatIban(branding.iban) || "IBAN belirtilmedi"), calc("İcmal!D20", totals.netPayableCents), true],
   ];
@@ -524,6 +531,89 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     c.border = THIN_BORDER;
   });
 
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new Uint8Array(buffer as ArrayBuffer);
+  addDetailSheets(workbook, bundle, brandArgb, moneyFmt);
+  return finish(workbook);
+}
+
+async function finish(workbook: ExcelJS.Workbook) {
+  return new Uint8Array((await workbook.xlsx.writeBuffer()) as ArrayBuffer);
+}
+
+type Column = { title: string; width: number; format?: string };
+/** Başlık, sütun adları ve satırlardan düzenli bir sayfa kurar; veri 3. satırdan başlar. */
+function addTable(workbook: ExcelJS.Workbook, name: string, title: string, columns: Column[], rows: ExcelJS.CellValue[][], brandArgb: string, total?: ExcelJS.CellValue[]) {
+  const sheet = workbook.addWorksheet(name, { views: [{ state: "frozen", ySplit: 2 }] });
+  applyPrintSetup(sheet, columns.length > 5);
+  sheet.columns = columns.map((column) => ({ width: column.width }));
+  const heading = sheet.addRow([sanitizeExcelCell(title)]);
+  sheet.mergeCells(1, 1, 1, columns.length);
+  heading.height = 24; heading.getCell(1).font = { bold: true, size: 12, color: { argb: brandArgb }, name: "Calibri" };
+  styleHeaderRow(sheet.addRow(columns.map((column) => column.title)), brandArgb);
+  for (const [index, values] of [...rows, ...(total ? [total] : [])].entries()) {
+    const row = sheet.addRow(values.map((value) => (typeof value === "string" ? sanitizeExcelCell(value) : value))), bold = Boolean(total) && index === rows.length;
+    columns.forEach((column, at) => {
+      const cell = row.getCell(at + 1);
+      cell.border = bold ? TOTAL_BORDER : THIN_BORDER; cell.font = { bold, size: 10, name: "Calibri", color: { argb: "FF102035" } }; cell.alignment = { vertical: "middle", wrapText: !column.format };
+      if (column.format) cell.numFmt = column.format;
+      if (bold) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEAF1FA" } };
+    });
+  }
+  return sheet;
+}
+
+/** Yalnız içeriği olan belgeler eklenir; eski hak edişlerin dosyası aynı beş sayfayla kalır. */
+function addDetailSheets(workbook: ExcelJS.Workbook, bundle: HakedisDetailBundle, brandArgb: string, moneyFmt: string) {
+  const { contract, report, measurements, totals } = bundle, info = typeInfo(contract), qty = "#,##0.###", poz = new Map(measurements.map((row) => [row.boq_item_id, row])), value = (milli: number | null) => (milli === null ? null : milli / 1000);
+  const lumps = measurements.filter((row) => row.line_kind === "goturu");
+  if (lumps.length) {
+    const last = lumps.length + 2, sum = lumps.reduce((total, row) => total + row.unit_price_cents, 0);
+    addTable(workbook, "Pursantaj", `PURSANTAJ TABLOSU — ${contract.contract_no}`, [{ title: "Poz", width: 14 }, { title: "İş grubu", width: 40 }, { title: "Bedel", width: 20, format: moneyFmt }, { title: "Pursantaj %", width: 14, format: "0.000%" }, { title: "Toplam ilerleme %", width: 16, format: qty }, { title: "Toplam tutar", width: 20, format: moneyFmt }],
+      lumps.map((row, index) => [row.poz_no, row.description, row.unit_price_cents / 100, { formula: `IF(C$${last + 1}=0,0,C${index + 3}/C$${last + 1})`, result: sum ? row.unit_price_cents / sum : 0, date1904: false }, row.cumulative_qty_milli / 1000, calc(`ROUND(C${index + 3}*E${index + 3}/100,2)`, row.cumulative_amount_cents)]), brandArgb,
+      ["", "TOPLAM", calc(`SUM(C3:C${last})`, sum), { formula: `SUM(D3:D${last})`, result: 1, date1904: false }, null, calc(`SUM(F3:F${last})`, lumps.reduce((total, row) => total + row.cumulative_amount_cents, 0))]);
+  }
+  const takeoffs = bundle.takeoffs ?? [];
+  if (takeoffs.length) {
+    addTable(workbook, "Metraj Cetveli", `${info.takeoff.title.toLocaleUpperCase("tr-TR")} — ${formatDateTr(report.period_start)} / ${formatDateTr(report.period_end)}`,
+      [{ title: "Poz", width: 14 }, { title: "İş kalemi", width: 30 }, { title: info.takeoff.doc, width: 14 }, { title: info.takeoff.place, width: 28 }, { title: "Tarih", width: 12 }, ...info.takeoff.dims.map((title) => ({ title, width: 12, format: qty })), { title: "Çarpan (minha -1)", width: 12, format: "0" }, { title: "Miktar", width: 14, format: qty }, { title: "Birim", width: 10 }],
+      takeoffs.map((row, index) => [poz.get(row.boq_item_id)?.poz_no ?? "", poz.get(row.boq_item_id)?.description ?? "", row.doc_no, row.place, row.measured_on ? formatDateTr(row.measured_on) : "", value(row.count_milli), value(row.width_milli), value(row.length_milli), value(row.height_milli), row.is_minus ? -1 : 1, { formula: `ROUND(PRODUCT(F${index + 3}:I${index + 3}),3)*J${index + 3}`, result: row.qty_milli / 1000, date1904: false }, poz.get(row.boq_item_id)?.unit ?? ""]), brandArgb);
+  }
+  const price = bundle.priceDiff;
+  if (price?.rows.length) {
+    const end = price.rows.length + 2;
+    const factor = price.rows.reduce((sum, row) => sum + (row.weightMilli / 100_000) * (row.currentMilli / row.baseMilli), 0);
+    const sheet = addTable(workbook, "Fiyat Farkı", `FİYAT FARKI HESABI${price.method ? ` — ${price.method}` : ""}`, [{ title: "Girdi", width: 40 }, { title: "Ağırlık", width: 14, format: "0.000%" }, { title: "Temel endeks", width: 16, format: "#,##0.000" }, { title: "Güncel endeks / sonuç", width: 22, format: "#,##0.000" }],
+      price.rows.map((row) => [row.name, row.weightMilli / 100_000, row.baseMilli / 1000, row.currentMilli / 1000]), brandArgb);
+    const lines: Array<[string, ExcelJS.CellValue, string]> = [
+      ["Σ ağırlık × güncel ÷ temel", { formula: `SUMPRODUCT(B3:B${end},D3:D${end}/C3:C${end})`, result: factor, date1904: false }, "0.000000"], ["Esas tutar", price.basisCents === null ? calc("İcmal!D7", totals.currentGrossCents) : price.basisCents / 100, moneyFmt], ["Çarpan", price.factorMilli / 1000, "0.000"],
+    ];
+    sheet.addRow([]);
+    for (const [label, content, format] of [...lines, ["FİYAT FARKI", calc(`ROUND(D${end + 3}*D${end + 4}*(D${end + 2}-1),2)`, totals.priceDiffCents), moneyFmt] as const]) { const row = sheet.addRow([label, null, null, content]); row.getCell(4).numFmt = format; row.font = { bold: label === "FİYAT FARKI", size: 10, name: "Calibri" }; }
+  }
+  const extras = bundle.deductions ?? [];
+  if (extras.length) addTable(workbook, "Diğer Kesintiler", `DİĞER KESİNTİLER — HAK EDİŞ NO: ${report.hakedis_no}`, [{ title: "Kesinti", width: 34 }, { title: "Açıklama", width: 36 }, { title: "Oran", width: 12, format: "0.000%" }, { title: "Tutar", width: 20, format: moneyFmt }],
+    extras.map((row, index) => [row.name, row.note, row.rate_mpct === null ? null : row.rate_mpct / 100_000, row.rate_mpct === null ? row.amount_cents / 100 : calc(`ROUND(MAX(0,İcmal!D10)*C${index + 3},2)`, row.amount_cents)]), brandArgb, ["TOPLAM", "", null, calc(`SUM(D3:D${extras.length + 2})`, totals.extraDeductionsCents)]);
+  const changes = (bundle.changes ?? []).filter((row) => row.status === "onaylandi");
+  if (changes.length) addTable(workbook, "İş Artışı", `İŞ ARTIŞI VE EKSİLİŞİ — ${contract.contract_no}`, [{ title: "Tarih", width: 14 }, { title: "Gerekçe", width: 50 }, { title: "Belge", width: 24 }, { title: "Ek süre (gün)", width: 14, format: "0" }, { title: "Tutar", width: 20, format: moneyFmt }],
+    changes.map((row) => [formatDateTr(row.change_date), row.reason, row.document_ref, row.extra_days, row.amount_cents / 100]), brandArgb, ["", "TOPLAM", "", null, calc(`SUM(E3:E${changes.length + 2})`, changes.reduce((sum, row) => sum + row.amount_cents, 0))]);
+}
+
+export async function buildListWorkbook(rows: ContractSummary[], brandColor: string | null | undefined) {
+  const workbook = new ExcelJS.Workbook(), brand = parseBrandArgb(brandColor), money = "#,##0.00";
+  addTable(workbook, "Sözleşmeler", "HAK EDİŞ SÖZLEŞMELERİ", [{ title: "Sözleşme no", width: 18 }, { title: "İş", width: 36 }, { title: "Karşı taraf", width: 30 }, { title: "Taraf", width: 14 }, { title: "Tür", width: 28 }, { title: "Kamu / özel", width: 12 }, { title: "Durum", width: 16 }, { title: "Para birimi", width: 10 }, { title: "Sözleşme bedeli", width: 18, format: money }, { title: "Onaylı iş", width: 18, format: money }, { title: "İlerleme", width: 11, format: "0.00%" }, { title: "Kalan iş", width: 18, format: money }, { title: "Açık bakiye", width: 18, format: money }, { title: "Geciken", width: 18, format: money }, { title: "Son hak ediş", width: 13 }, { title: "Son durum", width: 16 }],
+    rows.map(({ contract, last, doneCents, pct, leftCents, openCents, lateCents }) => [contract.contract_no, contract.title, counterparty(contract), isPayer(contract) ? "Ödeyen" : "Alacaklı", typeInfo(contract).label, contract.employer_type === "kamu" ? "Kamu" : "Özel", CONTRACT_STATUS_LABELS[contract.status], contract.currency, contract.contract_amount_cents / 100, doneCents / 100, pct / 100, leftCents / 100, openCents / 100, lateCents / 100, last ? `No ${last.hakedis_no}` : "Yok", last ? hakedisStatusLabel(last.status) : ""]), brand);
+  const reports = rows.flatMap(({ contract, reports: own }) => own.map((report) => [contract.contract_no, counterparty(contract), report.hakedis_no, formatDateTr(report.period_start), formatDateTr(report.period_end), hakedisStatusLabel(report.status), contract.currency, report.totals.currentGrossCents / 100, report.totals.netPayableCents / 100]));
+  addTable(workbook, "Hak edişler", "HAK EDİŞ DÖNEMLERİ", [{ title: "Sözleşme no", width: 18 }, { title: "Karşı taraf", width: 30 }, { title: "Hak ediş no", width: 12, format: "0" }, { title: "Başlangıç", width: 13 }, { title: "Bitiş", width: 13 }, { title: "Durum", width: 16 }, { title: "Para birimi", width: 10 }, { title: "Dönem işi", width: 18, format: money }, { title: "Net tutar", width: 18, format: money }], reports, brand);
+  return finish(workbook);
+}
+
+/** Yükleme sihirbazının tanıdığı başlıklarla boş şablon; metrajda sözleşmenin pozları hazır gelir. */
+export async function buildTemplateWorkbook(kind: ImportKind, items: HakedisDetailBundle["boqItems"]) {
+  const workbook = new ExcelJS.Workbook(), fields = KIND_FIELDS[kind].filter((field) => !(kind === "metraj" && ["cumQty", "prevQty"].includes(field)));
+  const width = (field: string) => (field === "description" ? 48 : field === "section" ? 26 : 18), text = ["pozNo", "description", "unit", "section", "note"];
+  const sheet = workbook.addWorksheet("Liste", { views: [{ state: "frozen", ySplit: 1 }] });
+  sheet.columns = fields.map((field) => ({ width: width(field), style: { numFmt: text.includes(field) ? "@" : "#,##0.00" } }));
+  styleHeaderRow(sheet.addRow(fields.map((field) => FIELD_LABELS[field])), "FF0A172A");
+  if (kind === "metraj") for (const item of items) sheet.addRow([sanitizeExcelCell(item.poz_no), sanitizeExcelCell(item.description), null, ""]);
+  workbook.title = IMPORT_KINDS[kind];
+  return finish(workbook);
 }
