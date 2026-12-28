@@ -89,7 +89,7 @@ async function importBoq(body: Raw, actor: Actor) {
 }
 
 /** Poz veya fiyat değiştiren kişi, etkilenen taslakları onaylayamaz. */
-function draftEditors(orgId: string, contractId: string, userId: string, guard: string, value: string) {
+export function draftEditors(orgId: string, contractId: string, userId: string, guard: string, value: string) {
   return [getDb().prepare(`INSERT INTO hakedis_report_editors (report_id, organization_id, user_id)
     SELECT r.id, r.organization_id, ? FROM hakedis_reports r WHERE r.organization_id = ? AND r.contract_id = ? AND r.status IN ('taslak', 'reddedildi') AND ${guard}
     ON CONFLICT(report_id, user_id) DO UPDATE SET last_edited_at = CURRENT_TIMESTAMP`).bind(userId, orgId, contractId, value)];
@@ -237,6 +237,7 @@ async function changeOrder(action: string, body: Raw, actor: Actor) {
   const results = await db.batch([
     db.prepare("UPDATE hakedis_changes SET status = ?, decided_by = ?, decided_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ? AND status = 'bekliyor' RETURNING id").bind(approve ? "onaylandi" : "reddedildi", userId, id, orgId),
     auditStatement(userId, approve ? "approve" : "reject", "hakedis_contract", change.contract_id, `${formatCents(change.amount_cents)} iş artışı/eksilişi ${approve ? "onaylandı; sözleşme bedeline yansıdı" : "reddedildi"}.`, orgId, true),
+    db.prepare("UPDATE hakedis_contracts SET boq_version = boq_version + 1 WHERE id = ? AND organization_id = ? AND changes() > 0").bind(change.contract_id, orgId),
   ]);
   if (!results[0].results?.length) throw conflict("Bu kayıt için daha önce karar verilmiş.");
   return { ok: true };

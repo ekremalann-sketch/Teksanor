@@ -1600,3 +1600,26 @@
 .hk-sheet[aria-label="Poz tablosu"] thead th:nth-child(2) {
   z-index: 3;
 }
+.hk-new h3 {
+  margin: 0;
+  color: var(--ui-brand);
+  font-size: var(--ui-font-body);
+}
+.hk-new:focus {
+  outline: none;
+}
+.hk-new {
+  scroll-margin-top: 76px;
+}
+
+@media (max-width: 600px) {
+  .hk-types {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hk-types button {
+    padding: 10px;
+  }
+  .hk-types button span {
+    display: none;
+  }
+}

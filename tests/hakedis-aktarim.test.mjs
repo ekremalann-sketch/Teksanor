@@ -47,6 +47,11 @@ test("mevcut pozlarla karşılaştırma: aynı, değişen, kilitli; dikey birle�
   assert.deepEqual(r.rows.map((x) => [x.status, x.change, x.section]), [["ayni", "", "Kaba"], ["degisen", "Fiyat", "Kaba"], ["kilitli", "Fiyat", "Kaba"]]);
 });
 
+test("imza bloğu poz sayılmaz; içinde aynı söz geçen gerçek poz korunur", () => {
+  const r = run([["Poz No", "Tanım", "Birim", "Miktar", "Birim Fiyat"], ["1", "Kontrol eden cihaz montajı", "adet", 2, 10], ["Hazırlayan", null, null, "Kontrol Eden", "Onaylayan"], ["Ali Veli", null, null, "Ayşe Can", "M. Kaya"], ["2", "Vana", "adet", 1, 5]], "poz");
+  assert.deepEqual(r.rows.map((x) => [x.pozNo, x.status]), [["1", "yeni"], ["2", "yeni"]]); assert.deepEqual(r.skipped.map((x) => x.reason), ["İmza satırı", "İmza satırı"]);
+});
+
 test("dönem metrajı: iki satırlı başlık, kümülatiften dönem miktarı, tutarsız toplam", () => {
   const rows = [["Poz No", "Miktarlar", null, null], [null, "Önceki", "Bu Dönem", "Toplam Miktar"], ["1", 10, 5, 15], ["2", null, null, 40], ["3", 0, 1, 9], ["yok", 0, 1, 1]];
   const poz = (id, prev) => ({ id, poz_no: id, description: id, unit: "m2", contract_qty_milli: 1e5, unit_price_cents: 1, prevQtyMilli: prev });

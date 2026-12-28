@@ -35,7 +35,7 @@ import {
   type TevkifatNum,
   type VatRate,
 } from "@/lib/hakedis";
-import { contractActivity, hakedisCenterAction, readBoqValues } from "@/lib/hakedis-actions";
+import { contractActivity, draftEditors, hakedisCenterAction, readBoqValues } from "@/lib/hakedis-actions";
 import { resolveReportKind } from "@/lib/hakedis-input";
 import { CONTRACT_TYPES, counterparty, isPayer, TYPE_INFO, type ContractType } from "@/lib/hakedis-types";
 import { todayTr } from "@/lib/format-tr";
@@ -522,6 +522,18 @@ export async function POST(request: Request) {
       await assertParent(orgId, terms.parentContractId, contractId);
       const status = body.status === undefined ? contract.status : CONTRACT_STATUSES.find((value) => value === body.status);
       if (!status) throw new HakedisValidationError("Sözleşme durumu geçersiz.");
+      const base = Number(contract.base_amount_cents ?? contract.contract_amount_cents);
+      const nextBase = body.contractAmountCents === undefined || body.contractAmountCents === null ? base : assertInt(body.contractAmountCents, "Sözleşme bedeli", { min: 0 });
+      if (nextBase !== base) {
+        // Bedel yalnız onaydaki veya onaylı dönem yokken düzeltilir; sonrasında değişiklik iş artışı/eksilişiyle yapılır.
+        const results = await db.batch([
+          db.prepare(`UPDATE hakedis_contracts SET contract_amount_cents = ?, boq_version = boq_version + 1 WHERE id = ? AND organization_id = ? AND contract_amount_cents = ?
+            AND NOT EXISTS (SELECT 1 FROM hakedis_reports r WHERE r.contract_id = hakedis_contracts.id AND r.status IN ('onay_bekliyor', 'onaylandi')) RETURNING id`).bind(nextBase, contractId, orgId, base),
+          auditStatement(user.id, "update", "hakedis_contract", contractId, `Sözleşme bedeli düzeltildi: ${formatCents(base, contract.currency)} → ${formatCents(nextBase, contract.currency)}`, orgId, true),
+          ...draftEditors(orgId, contractId, user.id, "changes() > 0 AND ? <> ''", contractId),
+        ]);
+        if (!results[0].results?.length) throw new HakedisValidationError("Onaydaki veya onaylı hak edişi olan sözleşmenin bedeli değiştirilemez. Değişikliği iş artışı veya eksilişi olarak girin.", 409);
+      }
       await db.batch([
         db.prepare("UPDATE hakedis_contracts SET contract_type = ?, party_role = ?, contractor_name = ?, contractor_tax_no = ?, parent_contract_id = ?, end_date = ?, status = ? WHERE id = ? AND organization_id = ?")
           .bind(terms.contractType, terms.partyRole, contractorName, terms.contractorTaxNo, terms.parentContractId, terms.endDate, status, contractId, orgId),

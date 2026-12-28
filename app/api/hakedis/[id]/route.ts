@@ -50,6 +50,8 @@ function safeFileSlug(value: string): string {
 
 /** Onaylanmış diğer dönemlerin sayısı; okuma ile yazma arasında yeni bir onay girdiyse yazma tutmaz. */
 const APPROVED_COUNT = "(SELECT COUNT(*) FROM hakedis_reports x WHERE x.organization_id = ? AND x.contract_id = ? AND x.id <> ? AND x.status = 'onaylandi')";
+/** Poz, fiyat veya sözleşme bedeli hesapla yazma arasında değiştiyse hak ediş eski tutarla onaya gitmez. */
+const BOQ_VERSION = "(SELECT boq_version FROM hakedis_contracts WHERE id = ? AND organization_id = ?)";
 const APPROVER_PROFILES = ["owner", "company_admin", "ceo", "finance"];
 
 async function editorsOf(orgId: string, reportId: string) {
@@ -177,8 +179,8 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
         db.prepare(`UPDATE hakedis_reports
              SET status = 'onay_bekliyor', submitted_by = ?, overrun_reason = ?, overrun_approved_by = NULL, overrun_approved_at = NULL,
                  price_diff_cents = ?, extra_deductions_cents = ?, decided_by = NULL, decision_note = NULL, decided_at = NULL, edit_token = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ? AND organization_id = ? AND status = 'taslak' AND version = ? AND ${APPROVED_COUNT} = ? RETURNING id`)
-          .bind(user.id, fresh.overruns.length ? reason : null, fresh.priceDiffCents, fresh.extraDeductionsCents, token, id, orgId, report.version, orgId, contract.id, id, fresh.prior.approvedCount),
+             WHERE id = ? AND organization_id = ? AND status = 'taslak' AND version = ? AND ${APPROVED_COUNT} = ? AND ${BOQ_VERSION} = ? RETURNING id`)
+          .bind(user.id, fresh.overruns.length ? reason : null, fresh.priceDiffCents, fresh.extraDeductionsCents, token, id, orgId, report.version, orgId, contract.id, id, fresh.prior.approvedCount, contract.id, orgId, Number(contract.boq_version ?? 0)),
         auditStatement(user.id, "submit", "hakedis_report", id,
           fresh.overruns.length
             ? `${name} sözleşme aşımı gerekçesiyle onaya gönderildi (${fresh.overruns.map(overrunLabel).join(", ")}). Gerekçe: ${safeNote(reason)}`
@@ -235,27 +237,32 @@ export async function PATCH(request: Request, contextArg: { params: Promise<{ id
       }
       assertAdvanceLimit(contract, fresh.prior.approvedAdvanceCents, Number(report.advance_deduction_cents));
       const net = fresh.totals.netPayableCents;
+      // Net eksiyse para ters yönde akar: alacaklıysak karşı tarafa borçlanır, ödeyensek ondan alacaklı oluruz.
+      const refund = net < 0, amount = Math.abs(net);
+      if (refund && body.negativeNetApproved !== true) {
+        throw new HakedisValidationError(`Bu hak edişin net tutarı eksi: ${formatCents(amount, contract.currency)} iade edilecek. Onaylamak için iade tutarını ayrıca onaylamanız gerekir.`, 409, "NEGATIVE_NET");
+      }
       const terms = contract.payment_terms_days;
-      const payer = isPayer(contract), party = counterparty(contract), entry = payer ? "borç" : "alacak";
+      const payer = isPayer(contract) !== refund, party = counterparty(contract), entry = payer ? "borç" : "alacak", label = refund ? `${name} iadesi` : name;
       const results = await db.batch([
         db.prepare(`UPDATE hakedis_reports
              SET status = 'onaylandi', contract_amount_snapshot = ?, decided_by = ?, decision_note = ?, decided_at = CURRENT_TIMESTAMP,
                  overrun_approved_by = ?, overrun_approved_at = CASE WHEN ? THEN CURRENT_TIMESTAMP END,
                  edit_token = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ? AND organization_id = ? AND status = 'onay_bekliyor' AND version = ? AND ${APPROVED_COUNT} = ? RETURNING id`)
-          .bind(contract.contract_amount_cents, user.id, decisionNote, fresh.overruns.length ? user.id : null, fresh.overruns.length ? 1 : 0, token, id, orgId, report.version, orgId, contract.id, id, fresh.prior.approvedCount),
+             WHERE id = ? AND organization_id = ? AND status = 'onay_bekliyor' AND version = ? AND ${APPROVED_COUNT} = ? AND ${BOQ_VERSION} = ? RETURNING id`)
+          .bind(contract.contract_amount_cents, user.id, decisionNote, fresh.overruns.length ? user.id : null, fresh.overruns.length ? 1 : 0, token, id, orgId, report.version, orgId, contract.id, id, fresh.prior.approvedCount, contract.id, orgId, Number(contract.boq_version ?? 0)),
         auditStatement(user.id, "approve", "hakedis_report", id,
           `${name} onaylandı ve kilitlendi.${fresh.overruns.length ? ` Sözleşme aşımı onaylandı (${fresh.overruns.map(overrunLabel).join(", ")}).` : ""}${decisionNote ? ` Not: ${decisionNote}` : ""}`, orgId, true),
         ...(report.report_kind === "kesin" ? [db.prepare(`UPDATE hakedis_contracts SET status = 'tamamlandi', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ? AND ${written.sql}`).bind(contract.id, orgId, ...written.values)] : []),
-        ...(net > 0 ? [
+        ...(amount > 0 ? [
           db.prepare(`INSERT INTO ${payer ? "hakedis_payables" : "receivables"} (id, organization_id, source_type, source_id, contract_id, ${payer ? "creditor_name" : "debtor_name"}, description, currency, amount_cents, due_date, created_by)
             SELECT ?, ?, 'hakedis', ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE date('now', '+3 hours', '+' || ? || ' days') END, ? WHERE ${written.sql}
             ON CONFLICT(organization_id, source_type, source_id) DO NOTHING`)
-            .bind(createId(payer ? "hkp" : "rcv"), orgId, id, contract.id, party, `${contract.contract_no} · ${name}`, contract.currency, net, terms, terms ?? 0, user.id, ...written.values),
-          auditStatement(user.id, "create", payer ? "hakedis_payable" : "receivable", id, `${name} için ${formatCents(net, contract.currency)} ${entry} kaydı açıldı.`, orgId, true),
+            .bind(createId(payer ? "hkp" : "rcv"), orgId, id, contract.id, party, `${contract.contract_no} · ${label}`, contract.currency, amount, terms, terms ?? 0, user.id, ...written.values),
+          auditStatement(user.id, "create", payer ? "hakedis_payable" : "receivable", id, `${label} için ${formatCents(amount, contract.currency)} ${entry} kaydı açıldı.`, orgId, true),
         ] : []),
         ...notificationStatements(informed, { organizationId: orgId, type: "success", entityType: "hakedis_report", entityId: id, title: `${name} onaylandı`, body: `${contract.contract_no} · Onaylayan: ${user.full_name}.` }, written),
-        ...(net > 0 ? notificationStatements(await usersWithProfiles(orgId, ["finance"], [user.id, ...informed]), { organizationId: orgId, type: "info", entityType: payer ? "hakedis_report" : "receivable", entityId: id, title: `Yeni ${entry}: ${party}`, body: `${contract.contract_no} · ${name}: ${formatCents(net, contract.currency)}` }, written) : []),
+        ...(amount > 0 ? notificationStatements(await usersWithProfiles(orgId, ["finance"], [user.id, ...informed]), { organizationId: orgId, type: "info", entityType: payer ? "hakedis_report" : "receivable", entityId: id, title: `Yeni ${entry}: ${party}`, body: `${contract.contract_no} · ${label}: ${formatCents(amount, contract.currency)}` }, written) : []),
       ]);
       if (!results[0].results?.length) throw conflict();
       return respond();

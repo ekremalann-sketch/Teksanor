@@ -25,7 +25,7 @@ export async function GET(request: Request) {
   const db = getDb();
   const today = todayTr();
 
-  const [rows, payments, jobs, totals, service] = await Promise.all([
+  const [rows, payments, jobs, totals, service, payables, payableTotals, payablePayments] = await Promise.all([
     db.prepare("SELECT * FROM receivables WHERE organization_id = ? ORDER BY (paid_cents >= amount_cents), COALESCE(due_date, '9999-12-31'), created_at DESC LIMIT 300")
       .bind(organization.id).all<ReceivableRow>(),
     // Ters kayıt (iptal) kaynağını istek kimliğinden taşır: "void:<tahsilat no>".
@@ -45,16 +45,23 @@ export async function GET(request: Request) {
       FROM receivables WHERE organization_id = ? GROUP BY currency ORDER BY currency = 'TRY' DESC, currency`)
       .bind(today, organization.id).all<{ currency: string; total_cents: number; paid_cents: number; remaining_cents: number; open_count: number; overdue_count: number }>(),
     db.prepare("SELECT COALESCE(SUM(quote_cents - paid_cents), 0) AS cents, count(*) AS n FROM service_jobs WHERE organization_id = ? AND stage = 'accepted' AND paid_cents < quote_cents").bind(organization.id).first<{ cents: number; n: number }>(),
+    // Alt yüklenici ve tedarikçi borçları ayrı tablodadır; alacak toplamlarına girmez.
+    db.prepare("SELECT * FROM hakedis_payables WHERE organization_id = ? ORDER BY (paid_cents >= amount_cents), COALESCE(due_date, '9999-12-31'), created_at DESC LIMIT 300").bind(organization.id).all<ReceivableRow & { creditor_name: string }>(),
+    db.prepare(`SELECT currency, SUM(amount_cents - paid_cents) AS remaining_cents, SUM(paid_cents < amount_cents) AS open_count, SUM(paid_cents < amount_cents AND due_date IS NOT NULL AND due_date < ?) AS overdue_count
+      FROM hakedis_payables WHERE organization_id = ? GROUP BY currency ORDER BY currency = 'TRY' DESC, currency`).bind(today, organization.id).all<{ currency: string; remaining_cents: number; open_count: number; overdue_count: number }>(),
+    db.prepare(`SELECT p.id, p.amount_cents, p.method, p.paid_on, p.note, k.creditor_name, k.currency, u.full_name AS actor_name, EXISTS (SELECT 1 FROM hakedis_payable_payments v WHERE v.organization_id = p.organization_id AND v.request_id = 'void:' || p.id) AS voided
+      FROM hakedis_payable_payments p JOIN hakedis_payables k ON k.id = p.payable_id AND k.organization_id = p.organization_id LEFT JOIN users u ON u.id = p.actor_id WHERE p.organization_id = ? ORDER BY p.paid_on DESC, p.created_at DESC LIMIT 200`).bind(organization.id).all<Record<string, unknown>>(),
   ]);
 
-  const receivables = rows.results.map((r) => {
+  const withStatus = <T extends ReceivableRow>(r: T) => {
     const remaining_cents = Math.max(0, r.amount_cents - r.paid_cents);
     return {
       ...r, remaining_cents,
       status: remaining_cents === 0 ? "odendi" : r.paid_cents > 0 ? "kismi" : "acik",
       overdue: remaining_cents > 0 && Boolean(r.due_date) && String(r.due_date) < today,
     };
-  });
+  };
+  const receivables = rows.results.map(withStatus);
   const main = totals.results.find((t) => t.currency === "TRY") ?? { total_cents: 0, paid_cents: 0, remaining_cents: 0 };
   const summary = {
     total_cents: main.total_cents, paid_cents: main.paid_cents, remaining_cents: main.remaining_cents,
@@ -65,7 +72,7 @@ export async function GET(request: Request) {
     today,
   };
   await recordRead(user.id, organization.id, "receivables:list");
-  return reply({ receivables, payments: payments.results, serviceInvoices: jobs.results, summary, profile: access.profile, canEdit: access.editModules.includes("payments"), organization: { id: organization.id, name: organization.name } });
+  return reply({ payables: payables.results.map(withStatus), payableTotals: payableTotals.results, payablePayments: payablePayments.results, receivables, payments: payments.results, serviceInvoices: jobs.results, summary, profile: access.profile, canEdit: access.editModules.includes("payments"), organization: { id: organization.id, name: organization.name } });
 }
 
 export async function POST(request: Request) {

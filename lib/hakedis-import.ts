@@ -72,12 +72,13 @@ export type ImportRow = {
 };
 export type ImportResult = { rows: ImportRow[]; skipped: Array<{ line: number; reason: string }>; warnings: string[] };
 
+const SIGNATURE = /^(hazirlayan|onaylayan|kontrol eden|duzenleyen|tasdik eden|tanzim eden|yuklenici temsilcisi|imza|kase|unvan|ad(i)? soyad(i)?)\b/;
 const TOTAL = /^(ara |genel |alt |kdv |kdvli |bolum |sayfa )?(toplam|toplami|yekun|kdv)\b|^(nakli )?yekun|toplami$|^kdv/;
 
 export function buildImport(input: { rows: Cell[][]; headerRow: number; mapping: Mapping; kind: ImportKind; existing: ExistingPoz[]; budgetCents?: number; numberMissing?: boolean; defaultUnit?: HakedisUnit | ""; }): ImportResult {
   const { rows, mapping, kind, existing } = input, byKey = new Map(existing.map((item) => [pozKey(item.poz_no), item])), byText = new Map(existing.map((item) => [normalize(item.description), item]));
   const out: ImportRow[] = [], skipped: ImportResult["skipped"] = [], warnings: string[] = [], seen = new Map<string, number>();
-  let section = "", automatic = 0;
+  let section = "", automatic = 0, signed = false;
   const numeric = (["qty", "unitPrice", "amount", "currentQty", "cumQty", "prevQty", "weight"] as Field[]).filter((field) => mapping[field] !== undefined);
   for (let index = input.headerRow + 1; index < rows.length; index += 1) {
     const row = rows[index], line = index + 1, get = (field: Field): Cell => (mapping[field] === undefined ? null : row[mapping[field]!] ?? null);
@@ -87,6 +88,10 @@ export function buildImport(input: { rows: Cell[][]; headerRow: number; mapping:
     const pozRaw = text("pozNo", 60), description = text("description", 240);
     if (filled.some((cell) => typeof cell === "string" && TOTAL.test(normalize(cell))) && (!pozRaw || TOTAL.test(normalize(pozRaw)))) { skipped.push({ line, reason: "Toplam satırı" }); continue; }
     if (Object.entries(mapping).length > 1 && Object.values(mapping).every((column) => !blank(rows[input.headerRow][column!]) && normalize(rows[input.headerRow][column!]) === normalize(row[column!]))) { skipped.push({ line, reason: "Yinelenen başlık" }); continue; }
+    // İmza bloğu: miktar veya fiyat olarak okunan sayı yoksa poz sayılmaz; altındaki ad satırları da ayıklanır.
+    const counted = numeric.some((field) => !blank(get(field)) && readNumber(get(field)!, 1000) !== null);
+    if (!counted && (signed || filled.some((cell) => typeof cell === "string" && SIGNATURE.test(normalize(cell))))) { signed = true; skipped.push({ line, reason: "İmza satırı" }); continue; }
+    signed = false;
     // Sayı ve birim taşımayan kısa satır bölüm başlığıdır; sonraki pozlar bu bölüme yazılır.
     if (numeric.every((field) => blank(get(field))) && !text("unit", 40)) {
       const title = [pozRaw, description].filter((part, at, all) => part && all.indexOf(part) === at).join(" ") || String(filled[0]);

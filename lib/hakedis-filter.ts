@@ -1,6 +1,6 @@
 // Sözleşme listesinin süzgeci ve özet sayıları. Ekran ile Excel dışa aktarımı aynı kuralı kullanır.
 import type { HakedisContract, HakedisReport } from "./hakedis-calc";
-import { contractTypeOf, counterparty } from "./hakedis-types";
+import { contractTypeOf, counterparty, isPayer } from "./hakedis-types";
 import { moneyToCents } from "./money-input";
 
 export type FilterReport = Pick<HakedisReport, "id" | "contract_id" | "hakedis_no" | "status" | "period_start" | "period_end"> & { totals: { cumulativeGrossCents: number; currentGrossCents: number; contractCompletionPct: number; netPayableCents: number } };
@@ -10,11 +10,13 @@ export const EMPTY_FILTER: HakedisFilter = { q: "", role: "", type: "", employer
 export const CONTRACT_STATUS_LABELS = { aktif: "Devam ediyor", tamamlandi: "Tamamlandı", iptal: "İptal" } as const;
 
 export function summarizeContract<C extends HakedisContract, R extends FilterReport>(contract: C, reports: R[], balances: FilterBalance[], today: string) {
-  const own = reports.filter((report) => report.contract_id === contract.id).sort((a, b) => b.hakedis_no - a.hakedis_no), approved = own.filter((report) => report.status === "onaylandi"), debts = balances.filter((row) => row.contract_id === contract.id);
+  const own = reports.filter((report) => report.contract_id === contract.id).sort((a, b) => b.hakedis_no - a.hakedis_no), approved = own.filter((report) => report.status === "onaylandi"), ledger = balances.filter((row) => row.contract_id === contract.id), side = isPayer(contract) ? "borc" : "alacak";
+  // Ters yöndeki kayıt (eksi hak ediş iadesi) bakiyeden düşülür; iki yön toplanmaz.
+  const debts = ledger.filter((row) => row.side === side), refunds = ledger.filter((row) => row.side !== side);
   const doneCents = approved.reduce((sum, report) => sum + report.totals.currentGrossCents, 0), amount = Number(contract.contract_amount_cents);
   const open = debts.filter((row) => row.paid_cents < row.amount_cents), late = open.filter((row) => row.due_date && row.due_date < today);
   const left = (rows: FilterBalance[]) => rows.reduce((sum, row) => sum + row.amount_cents - row.paid_cents, 0);
-  return { contract, reports: own, last: own[0] ?? null, doneCents, leftCents: Math.max(0, amount - doneCents), pct: amount > 0 ? Math.round((doneCents * 10_000) / amount) / 100 : 0, waiting: own.filter((report) => report.status === "onay_bekliyor").length, openCents: left(open), lateCents: left(late), paidCents: debts.reduce((sum, row) => sum + row.paid_cents, 0) };
+  return { contract, reports: own, last: own[0] ?? null, doneCents, leftCents: Math.max(0, amount - doneCents), pct: amount > 0 ? Math.round((doneCents * 10_000) / amount) / 100 : 0, waiting: own.filter((report) => report.status === "onay_bekliyor").length, openCents: left(open) - left(refunds), refundCents: left(refunds), lateCents: left(late), paidCents: [...debts.map((row) => row.paid_cents), ...refunds.map((row) => -row.paid_cents)].reduce((sum, cents) => sum + cents, 0) };
 }
 export type ContractSummary<C extends HakedisContract = HakedisContract, R extends FilterReport = FilterReport> = Omit<ReturnType<typeof summarizeContract<C, R>>, never>;
 

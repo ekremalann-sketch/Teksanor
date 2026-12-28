@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHarness } from "./helpers/harness.mjs";
 
-const h = await createHarness("hakedis-merkezi", { list: "./app/api/hakedis/route.ts", one: "./app/api/hakedis/[id]/route.ts", calc: "./lib/hakedis-calc.ts" }, { strictBindings: true });
+const h = await createHarness("hakedis-merkezi", { list: "./app/api/hakedis/route.ts", one: "./app/api/hakedis/[id]/route.ts", calc: "./lib/hakedis-calc.ts", filter: "./lib/hakedis-filter.ts", money: "./app/api/receivables/route.ts" }, { strictBindings: true });
 const { api, sql, req, ctx } = h;
 await h.user("haz", "o", "member", "finance");
 await h.user("yon", "o", "owner", "owner");
@@ -108,8 +108,18 @@ test("ihzarat mahsubu ve kesin hak ediş eksi olabilir; toplam eksiye düşmez, 
   await approve(last.id);
   const final = await open(c, { reportKind: "kesin", measurements: [{ boqItemId: p, currentQtyMilli: -1_000 }] });
   assert.equal(final.totals.currentGrossCents, -40_00);
-  await approve(final.id);
+  // −40 × 1,20 = −48 TL: alacaklıyız, bu yüzden karşı tarafa tek iade borcu açılır.
+  assert.equal(final.totals.netPayableCents, -48_00);
+  await patch("haz", final.id, { action: "submit" });
+  const silent = await patch("yon", final.id, { action: "approve" });
+  assert.deepEqual([silent.status, silent.code], [409, "NEGATIVE_NET"]);
+  const both = await Promise.all([1, 2].map(() => patch("yon", final.id, { action: "approve", negativeNetApproved: true })));
+  assert.deepEqual(both.map((x) => x.status).sort(), [200, 409]);
   assert.equal(sql.prepare("SELECT COUNT(*) n FROM receivables WHERE source_id=?").get(final.id).n, 0, "eksi dönem alacak açmaz");
+  assert.deepEqual({ ...sql.prepare("SELECT COUNT(*) n, SUM(amount_cents) a, MAX(creditor_name) c FROM hakedis_payables WHERE source_id=?").get(final.id) }, { n: 1, a: 48_00, c: "Liman Yapı" });
+  const data = await list("?summary=1"), sum = api.filter.summarizeContract(data.contracts.find((x) => x.id === c.id), data.reports, data.balances, data.today);
+  // Onaylı işler: 600 + 1.800 − 40 = 2.360; KDV ile 2.832. Açık alacak 2.880, iade 48.
+  assert.deepEqual([sum.doneCents, sum.openCents, sum.refundCents], [2_360_00, 2_832_00, 48_00]);
   assert.equal(sql.prepare("SELECT status s FROM hakedis_contracts WHERE id=?").get(c.id).s, "tamamlandi");
   assert.equal((await post("haz", { action: "create_report", contractId: c.id, periodStart: "2026-04-01", periodEnd: "2026-04-30" })).status, 409);
 });
@@ -222,4 +232,63 @@ test("bozuk girdi: ağırlığı %100 olmayan fiyat farkı, ölçüsüz metraj v
   assert.equal((await update({ reportKind: "ozel" })).status, 400);
   assert.equal((await patch("yabanci", r.id, { action: "update", takeoffs: [] }, "b")).status, 404);
   assert.equal((await post("yabanci", { action: "add_change", contractId: c.id, changeDate: "2026-01-01", amountCents: 1, reason: REASON }, "b")).status, 404);
+});
+
+test("ödeyen tarafta eksi kesin hak ediş alacak açar; Muhasebe borcu alacaktan ayrı, bir kez sayar", async () => {
+  const c = await contract("taseron", [{ pozNo: "T", description: "Sıva", unit: "m2", contractQtyMilli: 10_000, unitPriceCents: 100_00 }], { partyRole: "odeyen" });
+  const books = async (user = "haz", org = "o") => (await api.money.GET(req(user, "/api/receivables", "GET", undefined, org))).json();
+  const before = await books(), left = (x) => x.payableTotals.reduce((s, r) => s + r.remaining_cents, 0);
+  await approve((await open(c, { measurements: [{ boqItemId: c.boqItemIds[0], currentQtyMilli: 5_000 }] })).id);
+  const after = await books();
+  assert.equal(left(after) - left(before), 600_00); assert.equal(after.summary.total_cents, before.summary.total_cents, "borç alacak toplamına karışmaz");
+  assert.equal(after.payables.filter((r) => r.contract_id === c.id).length, 1); assert.equal(after.receivables.filter((r) => r.contract_id === c.id).length, 0);
+  assert.equal((await books("yabanci", "b")).payables.length, 0);
+  const final = await open(c, { reportKind: "kesin", measurements: [{ boqItemId: c.boqItemIds[0], currentQtyMilli: -1_000 }] });
+  await approve(final.id, { negativeNetApproved: true });
+  assert.deepEqual({ ...sql.prepare("SELECT amount_cents a, debtor_name d FROM receivables WHERE source_id=?").get(final.id) }, { a: 120_00, d: "Usta Tesisat" });
+  assert.equal(left(await books()), left(after));
+});
+
+test("sözleşme bedeli onaydaki veya onaylı dönem yokken düzeltilir, denetim kaydı kalır; değiştiren taslağı onaylayamaz", async () => {
+  const c = await contract("yapim_birim", rows(["1", 100_00]), { contractAmountCents: 5_000_00 });
+  const r = await open(c, { measurements: [{ boqItemId: c.boqItemIds[0], currentQtyMilli: 1_000 }] });
+  const set = (contractAmountCents, user = "yon") => post(user, { action: "update_contract", contractId: c.id, contractAmountCents });
+  assert.equal((await set(-1)).status, 400); assert.equal((await set(6_000_00)).status, 200);
+  assert.equal(sql.prepare("SELECT contract_amount_cents a FROM hakedis_contracts WHERE id=?").get(c.id).a, 6_000_00);
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM audit_logs WHERE entity_id=? AND details LIKE 'Sözleşme bedeli düzeltildi:%'").get(c.id).n, 1);
+  assert.equal((await patch("haz", r.id, { action: "submit" })).status, 200);
+  assert.equal((await patch("yon", r.id, { action: "approve" })).status, 403);
+  assert.equal((await set(7_000_00)).status, 409); assert.equal((await post("yon", { action: "update_contract", contractId: c.id, paymentTermsDays: 10 })).status, 200, "diğer koşullar düzenlenir");
+});
+
+test("yarış: gönderme sırasında fiyat değişirse hak ediş eski fiyatla onaya düşmez; onayda bayat tutar yeniden hesaplanır", async () => {
+  const c = await contract("yapim_birim", rows(["1", 100_00]), { contractAmountCents: 5_000_00 });
+  const r = await open(c, { measurements: [{ boqItemId: c.boqItemIds[0], currentQtyMilli: 2_000 }] });
+  const db = globalThis.__teksanorTestEnv.DB, batch = db.batch;
+  db.batch = async (items) => { db.batch = batch; assert.equal((await post("haz", { action: "update_boq_item", id: c.boqItemIds[0], unitPriceCents: 90_00 })).status, 200); return batch(items); };
+  const blocked = await patch("haz", r.id, { action: "submit" });
+  assert.deepEqual([blocked.status, blocked.code], [409, "REPORT_CHANGED"]);
+  assert.equal((await patch("haz", r.id, { action: "submit" })).totals.currentGrossCents, 180_00);
+  sql.prepare("UPDATE hakedis_boq_items SET unit_price_cents=8000 WHERE id=?").run(c.boqItemIds[0]);
+  assert.equal((await patch("yon", r.id, { action: "approve" })).code, "PREVIOUS_CHANGED");
+  assert.equal(sql.prepare("SELECT COUNT(*) n FROM receivables WHERE source_id=?").get(r.id).n, 0);
+  assert.equal((await patch("yon", r.id, { action: "approve" })).totals.currentGrossCents, 160_00);
+});
+
+test("dışa aktarılan Excel'de =, +, - ve @ ile başlayan metin formül olmaz", async () => {
+  const { default: ExcelJS } = await import("exceljs"), bad = ["=HYPERLINK(\"http://x\")", "+1+1", "-2+3", "@SUM(A1)"];
+  const c = await contract("taseron", bad.map((text, i) => ({ pozNo: `${text}${i}`, description: text, unit: "m2", contractQtyMilli: 10_000, unitPriceCents: 100, section: text })), { title: bad[0], contractorName: bad[1], partyRole: "odeyen" });
+  const r = await open(c), item = c.boqItemIds[0];
+  await save(r.id, { notes: bad[3], takeoffs: bad.map((text) => ({ boq_item_id: item, place: text, doc_no: text, count_milli: 1000 })), deductions: bad.map((text) => ({ name: text, note: text, amount_cents: 1 })), priceDiff: { method: bad[2], rows: [{ name: bad[0], weightMilli: 100_000, baseMilli: 1000, currentMilli: 1000 }] } });
+  const files = [await api.one.GET(req("haz", `/api/hakedis/${r.id}?format=xlsx`, "GET", undefined, "o"), ctx(r.id)), await api.list.GET(req("haz", "/api/hakedis?summary=1&export=liste", "GET", undefined, "o")), await api.list.GET(req("haz", `/api/hakedis?template=metraj&contractId=${c.id}`, "GET", undefined, "o"))];
+  let neutral = 0;
+  for (const response of files) {
+    assert.equal(response.status, 200);
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await response.arrayBuffer()));
+    wb.eachSheet((ws) => ws.eachRow((row) => row.eachCell((cell) => {
+      if (typeof cell.value === "string") { assert.doesNotMatch(cell.value, /^[=+\-@]/, `${ws.name} ${cell.address}`); if (/^'[=+\-@]/.test(cell.value)) neutral += 1; }
+      if (cell.formula) assert.doesNotMatch(cell.formula, /HYPERLINK|A1\)|1\+1/);
+    })));
+  }
+  assert.ok(neutral > 25, String(neutral));
 });

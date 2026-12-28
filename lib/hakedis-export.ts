@@ -97,6 +97,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
   workbook.modified = new Date();
 
   const brandArgb = parseBrandArgb(branding.brand_color);
+  const netLabel = totals.netPayableCents < 0 ? "NET TUTAR (EKSİ: İADE EDİLECEK)" : "NET ÖDENECEK HAK EDİŞ TUTARI";
   const moneyFmt = currencyFormat(contract.currency);
   const logoSpec = extractExcelLogo(branding.logo_data_url);
   const logoImageId = logoSpec ? workbook.addImage({ base64: logoSpec.base64, extension: logoSpec.extension }) : null;
@@ -189,7 +190,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["Bu Dönem Hak Ediş Tutarı (KDV Hariç)", calc("İcmal!D10", totals.subtotalWithPriceDiffCents), false],
     [`Tahakkuk Eden KDV (%${totals.vatRate}, Tevkifat ${tevkifatLabel(totals.tevkifatNum)} sonrası)`, calc("İcmal!D13", totals.payableVatCents), false],
     ["Toplam Kesintiler", calc("-İcmal!D19", totals.totalDeductionsCents), false],
-    ["NET ÖDENECEK HAK EDİŞ TUTARI", calc("İcmal!D20", totals.netPayableCents), true],
+    [netLabel, calc("İcmal!D20", totals.netPayableCents), true],
   ];
   for (const [label, amount, isTotal] of kapakMoneyRows) {
     const r = kapak.addRow([label, amount]);
@@ -256,7 +257,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["13", "Stopaj (Gelir / Kurumlar Vergisi)", totals.withholdingRateMpct / 100_000, calc("-ROUND(MAX(0,D10)*C17,2)", -totals.withholdingCents), false, "0.000%"],
     ["14", "Ceza / SGK / Diğer Kesintiler", "", extras.length ? calc(`-(${totals.penaltyDeductionCents / 100}+'Diğer Kesintiler'!D${extras.length + 3})`, -(totals.penaltyDeductionCents + extraCents)) : neg(totals.penaltyDeductionCents), false],
     ["15", "Toplam Kesintiler", "", calc("SUM(D14:D18)", -totals.totalDeductionsCents), true],
-    ["16", "NET ÖDENECEK HAK EDİŞ TUTARI", contract.currency, calc("D10+D13+D19", totals.netPayableCents), true],
+    ["16", netLabel, contract.currency, calc("D10+D13+D19", totals.netPayableCents), true],
   ];
 
   for (const [no, name, info, amount, bold, infoFmt] of icmalLines) {
@@ -472,7 +473,7 @@ export async function buildHakedisWorkbook(bundle: HakedisDetailBundle): Promise
     ["Stopaj", formatRateMpct(totals.withholdingRateMpct), calc("-İcmal!D17", totals.withholdingCents), false],
     ["Ceza / SGK / Diğer Kesintiler", extras.length ? "Diğer Kesintiler sayfasına bakınız" : totals.penaltyDeductionCents ? "Dönem notuna bakınız" : "Yok", calc("-İcmal!D18", totals.penaltyDeductionCents + extraCents), false],
     ["TOPLAM KESİNTİ (Tevkifat Hariç)", "Net ödemeden düşülen", calc("SUM(C4:C8)", totals.totalDeductionsCents), true],
-    ["NET ÖDENECEK TUTAR", sanitizeExcelCell(formatIban(branding.iban) || "IBAN belirtilmedi"), calc("İcmal!D20", totals.netPayableCents), true],
+    [totals.netPayableCents < 0 ? netLabel : "NET ÖDENECEK TUTAR", sanitizeExcelCell(formatIban(branding.iban) || "IBAN belirtilmedi"), calc("İcmal!D20", totals.netPayableCents), true],
   ];
 
   for (const [k, desc, amount, bold] of dedRows) {

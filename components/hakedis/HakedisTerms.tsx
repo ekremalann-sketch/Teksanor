@@ -8,7 +8,7 @@ import { centsToInput, moneyToCents, signedMoneyToCents } from "@/lib/money-inpu
 import { TAX_KINDS, TAX_LABELS, TAX_REFERENCES, type TaxKind, type TaxSetting } from "@/lib/tax-reference";
 
 type Action = (body: Record<string, unknown>, done: string) => Promise<boolean>;
-type Props = { contract: HakedisContract; balances: HakedisDetailBundle["balances"] | null; notice: HakedisDetailBundle["publicNotice"]; settings: TaxSetting[]; canEdit: boolean; busy: boolean; onAction: Action; parents: HakedisContract[]; show: "kosullar" | "vergi" };
+type Props = { contract: HakedisContract; balances: HakedisDetailBundle["balances"] | null; notice: HakedisDetailBundle["publicNotice"]; settings: TaxSetting[]; canEdit: boolean; busy: boolean; onAction: Action; parents: HakedisContract[]; show: "kosullar" | "vergi"; amountLocked?: boolean };
 
 /** Yeni sözleşme formu ile koşul ekranının ortak alanları: tür, taraf, süre, avans, vade ve kesinti tercihleri. */
 export function ContractFields({ value, parents, type, onType }: { value?: HakedisContract; parents: HakedisContract[]; type: ContractType; onType?: (type: ContractType) => void }) {
@@ -51,7 +51,7 @@ export function contractFieldValues(form: FormData): Record<string, unknown> | n
 
 const settingValue = (kind: TaxKind, value: number) => (kind === "tevkifat_alt_sinir" ? formatCents(value) : formatRateMpct(value));
 
-export function HakedisTerms({ contract, balances, notice, settings, canEdit, busy, onAction, parents, show }: Props) {
+export function HakedisTerms({ contract, balances, notice, settings, canEdit, busy, onAction, parents, show, amountLocked }: Props) {
   const [kind, setKind] = useState<TaxKind>("damga"), [amount, setAmount] = useState(""), [from, setFrom] = useState(""), [source, setSource] = useState(""), [error, setError] = useState("");
   const [type, setType] = useState<ContractType>(contractTypeOf(contract)), payer = isPayer(contract);
   const held = balances ? balances.retentionHeldCents - balances.retentionReleasedCents : 0;
@@ -62,7 +62,7 @@ export function HakedisTerms({ contract, balances, notice, settings, canEdit, bu
     const form = new FormData(event.currentTarget), values = contractFieldValues(form);
     if (!values) { setError("Avans tutarını 100.000 veya 100.000,50 biçiminde yazın."); return; }
     setError("");
-    void onAction({ action: "update_contract", contractId: contract.id, ...values, status: form.get("status") }, "Sözleşme koşulları kaydedildi. Açılmış dönemlerin oranları değişmez.");
+    void onAction({ action: "update_contract", contractId: contract.id, ...values, status: form.get("status"), ...(amountLocked ? {} : { contractAmountCents: signedMoneyToCents(String(form.get("contractAmount") ?? "")) }) }, "Sözleşme koşulları kaydedildi. Açılmış dönemlerin oranları değişmez.");
   }
   async function saveSetting(event: FormEvent) {
     event.preventDefault();
@@ -86,7 +86,7 @@ export function HakedisTerms({ contract, balances, notice, settings, canEdit, bu
     <section className="hk-card">
       <div className="hk-card-head"><h2>Sözleşme koşulları</h2></div>
       <form className="hk-form-grid" onSubmit={saveTerms}>
-        <fieldset disabled={!canEdit || busy}><ContractFields key={contract.updated_at} value={contract} parents={parents} type={type} onType={setType} /><label className="hk-field"><span>Sözleşme durumu</span><select name="status" defaultValue={contract.status}>{Object.entries(CONTRACT_STATUS_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></fieldset>
+        <fieldset disabled={!canEdit || busy}><ContractFields key={contract.updated_at} value={contract} parents={parents} type={type} onType={setType} />{amountLocked ? <p className="hk-field"><span>Sözleşme bedeli</span>Onaydaki veya onaylı dönem olduğu için kilitli. Değişikliği “Hareketler” bölümünde iş artışı veya eksilişi olarak girin.</p> : <MoneyInput name="contractAmount" label="Sözleşme bedeli (KDV hariç)" required initial={centsToInput(contract.base_amount_cents ?? contract.contract_amount_cents)} />}<label className="hk-field"><span>Sözleşme durumu</span><select name="status" defaultValue={contract.status}>{Object.entries(CONTRACT_STATUS_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label></fieldset>
         {canEdit && <div className="hk-field full"><button className="hk-btn hk-btn-primary" disabled={busy}>Koşulları kaydet</button></div>}
       </form>
     </section>
