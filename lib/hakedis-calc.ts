@@ -6,7 +6,8 @@ export type VatRate = (typeof ALLOWED_VAT_RATES)[number];
 export const ALLOWED_TEVKIFAT_NUMS = [0, 2, 4, 5, 7, 9] as const;
 export type TevkifatNum = (typeof ALLOWED_TEVKIFAT_NUMS)[number];
 
-export const ALLOWED_UNITS = ["m2", "m3", "mt", "adet", "kg", "ton", "set", "gün"] as const;
+export const ALLOWED_UNITS = ["m2", "m3", "mt", "adet", "kg", "ton", "set", "gün",
+  "km", "lt", "saat", "ay", "yıl", "kişi-gün", "kişi-ay", "ekipman-gün", "ekipman-saat", "sefer", "takım", "paket", "top", "%"] as const;
 export type HakedisUnit = (typeof ALLOWED_UNITS)[number];
 
 export const ALLOWED_CURRENCIES = ["TRY", "USD", "EUR"] as const;
@@ -37,8 +38,24 @@ export const MAX_QTY_MILLI = 1_000_000_000_000;
 
 export const EMPLOYER_TYPES = ["ozel", "kamu"] as const;
 export type EmployerType = (typeof EMPLOYER_TYPES)[number];
-export const CONTRACT_KINDS = ["birim_fiyat", "goturu_bedel"] as const;
+export const CONTRACT_KINDS = ["birim_fiyat", "goturu_bedel", "karma"] as const;
 export type ContractKind = (typeof CONTRACT_KINDS)[number];
+
+/** Poz satırının ödeme biçimi. Götürü satırda miktar ilerleme yüzdesi, birim fiyat o satırın toplam bedelidir. */
+export const LINE_KINDS = ["birim", "goturu", "ihzarat"] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
+export const LINE_KIND_LABELS: Record<LineKind, string> = { birim: "Birim fiyat", goturu: "Götürü (ilerleme %)", ihzarat: "İhzarat / malzeme" };
+export const FULL_PROGRESS_MILLI = 100_000;
+
+export const REPORT_KINDS = ["ara", "son", "kesin"] as const;
+export type ReportKind = (typeof REPORT_KINDS)[number];
+export const REPORT_KIND_LABELS: Record<ReportKind, string> = { ara: "Ara hak ediş", son: "Son hak ediş", kesin: "Kesin hak ediş" };
+
+export const PARTY_ROLES = ["alacakli", "odeyen"] as const;
+export type PartyRole = (typeof PARTY_ROLES)[number];
+
+export const DEDUCTION_CATEGORIES = { ceza: "Gecikme / ceza", sgk: "SGK", malzeme: "Malzeme / ekipman bedeli", isg: "İş güvenliği", vergi: "Vergi / harç", diger: "Diğer" } as const;
+export type DeductionCategory = keyof typeof DEDUCTION_CATEGORIES;
 
 export type OverrunItem = {
   kind: "miktar" | "sozlesme_disi" | "bedel" | "fiyat_farki";
@@ -102,7 +119,8 @@ export function findOverruns(input: {
  * Hukuki hüküm vermez, kaydı engellemez; değerlendirme idare ve hukuk danışmanınındır.
  */
 export function publicWorkNotice(input: { employerType: string | null | undefined; contractKind: string | null | undefined; contractAmountCents: number; cumulativeGrossCents: number }) {
-  if (input.employerType !== "kamu" || input.contractAmountCents <= 0) return null;
+  // Karma sözleşmede sınır bölüm türüne göre değişir; tek oranla uyarı verilmez.
+  if (input.employerType !== "kamu" || input.contractAmountCents <= 0 || input.contractKind === "karma") return null;
   const increasePct = Math.round(((input.cumulativeGrossCents - input.contractAmountCents) / input.contractAmountCents) * 10000) / 100;
   if (increasePct <= 0) return null;
   const limit = input.contractKind === "goturu_bedel" ? 10 : 20;
@@ -167,6 +185,16 @@ export type HakedisContract = {
   payment_terms_days: number | null;
   apply_stamp_tax: number;
   apply_withholding: number;
+  /** Eski kayıtlarda boştur; türü ödeme biçiminden anlaşılır (bkz. contractTypeOf). */
+  contract_type?: string | null;
+  party_role?: PartyRole;
+  contractor_tax_no?: string | null;
+  parent_contract_id?: string | null;
+  end_date?: string | null;
+  boq_version?: number;
+  /** Onaylı iş artışı/eksilişi toplamı ve sözleşme bedeliyle birlikte geçerli bedel. */
+  changes_cents?: number;
+  base_amount_cents?: number;
   status: ContractStatus;
   created_by: string | null;
   created_at: string;
@@ -183,6 +211,32 @@ export type HakedisBoqItem = {
   contract_qty_milli: number;
   unit_price_cents: number;
   sort_order: number;
+  section?: string;
+  line_kind?: LineKind;
+  /** Onaydaki veya onaylı dönemde kullanıldıysa 1; poz değiştirilemez. */
+  locked?: number;
+};
+
+export type TakeoffRow = {
+  id?: string;
+  boq_item_id: string;
+  place: string;
+  doc_no: string;
+  measured_on: string | null;
+  count_milli: number | null;
+  width_milli: number | null;
+  length_milli: number | null;
+  height_milli: number | null;
+  is_minus: number;
+  qty_milli: number;
+};
+
+export type DeductionRow = { id?: string; name: string; category: DeductionCategory; rate_mpct: number | null; amount_cents: number; note: string };
+export type PriceDiffRow = { name: string; weightMilli: number; baseMilli: number; currentMilli: number };
+export type PriceDiffDetail = { /** Boşsa dönemin iş tutarı esas alınır. */ basisCents: number | null; factorMilli: number; method: string; rows: PriceDiffRow[] };
+export type ContractChange = {
+  id: string; contract_id: string; change_date: string; amount_cents: number; extra_days: number; reason: string; document_ref: string;
+  status: "bekliyor" | "onaylandi" | "reddedildi"; created_by: string; created_by_name?: string | null; decided_by_name?: string | null;
 };
 
 export type HakedisReport = {
@@ -211,6 +265,10 @@ export type HakedisReport = {
   overrun_reason: string | null;
   overrun_approved_by: string | null;
   overrun_approved_at: string | null;
+  report_kind?: ReportKind;
+  price_diff_json?: string | null;
+  extra_deductions_cents?: number;
+  contract_amount_snapshot?: number | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -237,6 +295,9 @@ export type HakedisCalcLineInput = {
   currentQtyMilli: number;
   unitPriceCents: number;
   prevAmountCentsOverride?: number;
+  lineKind?: LineKind;
+  /** İhzarat mahsubunda ve kesin hak ediş düzeltmesinde bu dönem eksi olabilir; toplam eksiye düşemez. */
+  allowNegative?: boolean;
 };
 
 export type HakedisCalcLineResult = {
@@ -258,6 +319,8 @@ export type HakedisCalculationInput = {
   advanceDeductionCents: number;
   retentionBps: number;
   penaltyDeductionCents: number;
+  /** Firma kesinti türlerinin toplamı; eski kayıtlarda 0. */
+  extraDeductionsCents?: number;
   /** Oranlar binde bir yüzde cinsindendir: 948 = %0,948 (binde 9,48), 5000 = %5. */
   stampRateMpct?: number;
   withholdingRateMpct?: number;
@@ -282,6 +345,7 @@ export type HakedisCalculation = {
   retentionCents: number;
   advanceDeductionCents: number;
   penaltyDeductionCents: number;
+  extraDeductionsCents: number;
   stampRateMpct: number;
   stampTaxCents: number;
   withholdingRateMpct: number;
@@ -304,8 +368,14 @@ export type HakedisDetailBundle = {
       description: string;
       unit: HakedisUnit;
       contract_qty_milli: number;
+      section?: string;
+      line_kind?: LineKind;
     }
   >;
+  takeoffs?: TakeoffRow[];
+  deductions?: DeductionRow[];
+  priceDiff?: PriceDiffDetail | null;
+  changes?: ContractChange[];
   totals: HakedisCalculation;
   branding: OrganizationBrandingInfo;
   overruns: OverrunItem[];
@@ -364,7 +434,7 @@ export function formatRateMpct(mpct: number): string {
 export function assertUnit(value: unknown): HakedisUnit {
   const str = String(value ?? "").trim();
   if (!(ALLOWED_UNITS as readonly string[]).includes(str)) {
-    throw new HakedisValidationError("Geçersiz birim. Desteklenen birimler: m2, m3, mt, adet, kg, ton, set, gün.");
+    throw new HakedisValidationError(`Geçersiz birim. Desteklenen birimler: ${ALLOWED_UNITS.join(", ")}.`);
   }
   return str as HakedisUnit;
 }
@@ -386,25 +456,67 @@ export function computeLineAmountCents(qtyMilli: number, unitPriceCents: number)
   return Number(signed);
 }
 
+/** Götürü satır: birim fiyat bedelin tamamıdır, miktar binde bir yüzde. 100 = bedelin tamamı. */
+export function progressAmountCents(pctMilli: number, totalCents: number): number {
+  const product = BigInt(pctMilli) * BigInt(totalCents);
+  const abs = product < 0n ? -product : product;
+  const rounded = (abs + 50_000n) / 100_000n;
+  if (rounded > BigInt(MAX_AMOUNT_CENTS)) throw new HakedisValidationError("İlerleme tutarı izin verilen üst sınırı aşıyor.");
+  return Number(product < 0n ? -rounded : rounded);
+}
+
+/** Pozun sözleşme tutarı. */
+export function boqAmountCents(item: Pick<HakedisBoqItem, "contract_qty_milli" | "unit_price_cents" | "line_kind">): number {
+  return item.line_kind === "goturu" ? progressAmountCents(item.contract_qty_milli, item.unit_price_cents) : computeLineAmountCents(item.contract_qty_milli, item.unit_price_cents);
+}
+
+/** Metraj satırı miktarı: girilen boyutların çarpımı (boş boyut çarpana girmez), minha ise eksi. Binde bir hassasiyet, yarım yukarı. */
+export function takeoffQtyMilli(row: Pick<TakeoffRow, "count_milli" | "width_milli" | "length_milli" | "height_milli" | "is_minus">): number {
+  const parts = [row.count_milli, row.width_milli, row.length_milli, row.height_milli].filter((value): value is number => value !== null && value !== undefined);
+  if (!parts.length) return 0;
+  const divisor = 1000n ** BigInt(parts.length - 1);
+  const qty = Number((parts.reduce((product, value) => product * BigInt(value), 1n) + divisor / 2n) / divisor);
+  if (qty > MAX_QTY_MILLI) throw new HakedisValidationError("Metraj satırının miktarı izin verilen üst sınırı aşıyor.");
+  return row.is_minus ? -qty : qty;
+}
+
+/** Kullanıcının girdiği ağırlık ve endekslerle fiyat farkı: tutar × çarpan × (Σ ağırlık × güncel/temel − 1). */
+export function priceDifference(detail: PriceDiffDetail, periodGrossCents = 0): { factor: number; cents: number; weightMilli: number } {
+  const weightMilli = detail.rows.reduce((sum, row) => sum + row.weightMilli, 0);
+  if (!detail.rows.length) return { factor: 0, cents: 0, weightMilli };
+  const factor = detail.rows.reduce((sum, row) => sum + (row.weightMilli / 100_000) * (row.currentMilli / row.baseMilli), 0);
+  const cents = Math.round((detail.basisCents ?? periodGrossCents) * (detail.factorMilli / 1000) * (factor - 1));
+  return { factor, cents: Object.is(cents, -0) ? 0 : cents, weightMilli };
+}
+
+/** Oranlı kesinti dönem tutarı (KDV hariç) üzerinden, diğeri girilen tutarla hesaplanır. */
+export function deductionAmountCents(row: Pick<DeductionRow, "rate_mpct" | "amount_cents">, baseCents: number): number {
+  return row.rate_mpct === null || row.rate_mpct === undefined ? row.amount_cents : Math.round((Math.max(0, baseCents) * row.rate_mpct) / 100_000);
+}
+
 export function calculateHakedis(input: HakedisCalculationInput): HakedisCalculation {
   const contractAmountCents = assertInt(input.contractAmountCents, "Sözleşme bedeli", { min: 0 });
   const priceDiffCents = assertInt(input.priceDiffCents, "Fiyat farkı");
   const advanceDeductionCents = assertInt(input.advanceDeductionCents, "Avans mahsubu", { min: 0 });
   const retentionBps = assertRetentionBps(input.retentionBps);
   const penaltyDeductionCents = assertInt(input.penaltyDeductionCents, "Ceza / SGK kesintisi", { min: 0 });
+  const extraDeductionsCents = assertInt(input.extraDeductionsCents ?? 0, "Diğer kesintiler", { min: 0 });
   const vatRate = assertVatRate(input.vatRate);
   const tevkifatNum = assertTevkifatNum(input.tevkifatNum);
 
   const lines: HakedisCalcLineResult[] = input.lines.map((line) => {
     const prevQtyMilli = assertInt(line.prevQtyMilli, "Önceki miktar", { min: 0, max: MAX_QTY_MILLI });
-    const currentQtyMilli = assertInt(line.currentQtyMilli, "Bu dönem miktarı", { min: 0, max: MAX_QTY_MILLI });
+    const currentQtyMilli = assertInt(line.currentQtyMilli, "Bu dönem miktarı", { min: line.allowNegative ? -prevQtyMilli : 0, max: MAX_QTY_MILLI });
     const unitPriceCents = assertInt(line.unitPriceCents, "Birim fiyat", { min: 0 });
     const cumulativeQtyMilli = prevQtyMilli + currentQtyMilli;
     const prevAmountCents =
       line.prevAmountCentsOverride !== undefined
         ? assertInt(line.prevAmountCentsOverride, "Önceki tutar", { min: 0 })
-        : computeLineAmountCents(prevQtyMilli, unitPriceCents);
-    const currentAmountCents = computeLineAmountCents(currentQtyMilli, unitPriceCents);
+        : line.lineKind === "goturu" ? progressAmountCents(prevQtyMilli, unitPriceCents) : computeLineAmountCents(prevQtyMilli, unitPriceCents);
+    // Götürü satırda tutar kümülatif yüzdeden bulunur; %100'de bedelin tamamı kuruşu kuruşuna ödenir.
+    const currentAmountCents = line.lineKind === "goturu"
+      ? (currentQtyMilli === 0 ? 0 : progressAmountCents(cumulativeQtyMilli, unitPriceCents) - prevAmountCents)
+      : computeLineAmountCents(currentQtyMilli, unitPriceCents);
     const cumulativeAmountCents = prevAmountCents + currentAmountCents;
     return {
       boqItemId: line.boqItemId,
@@ -439,7 +551,7 @@ export function calculateHakedis(input: HakedisCalculationInput): HakedisCalcula
   const taxable = Math.max(0, subtotalWithPriceDiffCents);
   const stampTaxCents = Math.round((taxable * stampRateMpct) / 100_000);
   const withholdingCents = Math.round((taxable * withholdingRateMpct) / 100_000);
-  const totalDeductionsCents = advanceDeductionCents + retentionCents + penaltyDeductionCents + stampTaxCents + withholdingCents;
+  const totalDeductionsCents = advanceDeductionCents + retentionCents + penaltyDeductionCents + extraDeductionsCents + stampTaxCents + withholdingCents;
   const netPayableCents = subtotalWithPriceDiffCents + payableVatCents - totalDeductionsCents;
 
   return {
@@ -459,6 +571,7 @@ export function calculateHakedis(input: HakedisCalculationInput): HakedisCalcula
     retentionCents,
     advanceDeductionCents,
     penaltyDeductionCents,
+    extraDeductionsCents,
     stampRateMpct,
     stampTaxCents,
     withholdingRateMpct,
