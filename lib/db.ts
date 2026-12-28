@@ -1,6 +1,7 @@
 import { ensureServiceColumns, initializeService } from "./service";
 import { requestSafeInitializer } from "./request-safe-initializer";
 import { acceptanceColumns, acceptanceTables } from "./acceptance-schema";
+import { HAKEDIS_PACKAGE_VERSION, hakedisCenterColumns, hakedisCenterTables } from "./hakedis-schema";
 import { env } from "cloudflare:workers";
 
 type Statement = {
@@ -648,12 +649,22 @@ const ensureAcceptancePackage = requestSafeInitializer(async (database: Database
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).bind(ACCEPTANCE_PACKAGE_VERSION).run();
 });
 
+const ensureHakedisCenter = requestSafeInitializer(async (database: Database) => {
+  const done = await database.prepare("SELECT 1 AS ok FROM app_metadata WHERE key = 'hakedis_center' AND value = ?").bind(HAKEDIS_PACKAGE_VERSION).first();
+  if (done) return;
+  await database.batch(hakedisCenterTables.map((statement) => database.prepare(statement)));
+  for (const [table, columns] of hakedisCenterColumns) await addMissingColumns(database, table, columns);
+  await database.prepare(`INSERT INTO app_metadata (key, value, updated_at) VALUES ('hakedis_center', ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`).bind(HAKEDIS_PACKAGE_VERSION).run();
+});
+
 export async function ensureSchema() {
   const database = getDb();
   await ensureDatabaseSchema(database);
   await ensureAssetTypes(database);
   await ensureHakedisAndBranding(database);
   await ensureAcceptancePackage(database);
+  await ensureHakedisCenter(database);
 }
 
 async function checkSchemaVersion(database: Database) {

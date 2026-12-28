@@ -7,10 +7,16 @@ import {
   assertInt,
   assertRetentionBps,
   assertTevkifatNum,
-  assertUnit,
   assertVatRate,
   calculateHakedis,
-  computeLineAmountCents,
+  boqAmountCents,
+  CONTRACT_STATUSES,
+  listChanges,
+  loadContract,
+  measurementStatements,
+  PARTY_ROLES,
+  reportContractAmount,
+  withEffectiveAmount,
   CONTRACT_KINDS,
   EMPLOYER_TYPES,
   MAX_QTY_MILLI,
@@ -29,6 +35,10 @@ import {
   type TevkifatNum,
   type VatRate,
 } from "@/lib/hakedis";
+import { contractActivity, hakedisCenterAction, readBoqValues } from "@/lib/hakedis-actions";
+import { resolveReportKind } from "@/lib/hakedis-input";
+import { CONTRACT_TYPES, counterparty, isPayer, TYPE_INFO, type ContractType } from "@/lib/hakedis-types";
+import { todayTr } from "@/lib/format-tr";
 import { getOrganizationBranding } from "@/lib/org-branding";
 import { rejectCrossSiteMutation } from "@/lib/security";
 import { canManageOrganization, requireOrganization } from "@/lib/tenancy";
@@ -58,14 +68,29 @@ function contractTerms(body: Record<string, unknown>, current: HakedisContract |
   const optionalInt = (value: unknown, fallback: number | null, label: string, max?: number) =>
     value === undefined ? fallback : value === null || value === "" ? null : assertInt(value, label, { min: 0, max });
   const flag = (value: unknown, fallback: number) => (value === undefined ? fallback : value === true || value === 1 || value === "on" ? 1 : 0);
+  const contractType = body.contractType === undefined ? current?.contract_type ?? null : choice(body.contractType, CONTRACT_TYPES, "yapim_birim", "Sözleşme türü");
+  const forced = contractType && contractType in TYPE_INFO ? TYPE_INFO[contractType as ContractType].kind : undefined;
+  const text = (value: unknown, fallback: string | null | undefined, limit: number) => (value === undefined ? fallback ?? null : cleanOptional(value, limit));
   return {
+    contractType,
+    partyRole: choice(body.partyRole, PARTY_ROLES, current?.party_role ?? "alacakli", "Taraf"),
+    contractorTaxNo: text(body.contractorTaxNo, current?.contractor_tax_no, 40),
+    parentContractId: text(body.parentContractId, current?.parent_contract_id, 80),
+    endDate: body.endDate === undefined ? current?.end_date ?? null : body.endDate ? assertDate(body.endDate, "Bitiş tarihi") : null,
     employerType: choice(body.employerType, EMPLOYER_TYPES, current?.employer_type ?? "ozel", "İşveren türü"),
-    contractKind: choice(body.contractKind, CONTRACT_KINDS, current?.contract_kind ?? "birim_fiyat", "Sözleşme türü"),
+    contractKind: forced ?? choice(body.contractKind, CONTRACT_KINDS, current?.contract_kind ?? "birim_fiyat", "Ödeme biçimi"),
     advanceTotalCents: optionalInt(body.advanceTotalCents, current?.advance_total_cents ?? null, "Verilen avans"),
     paymentTermsDays: optionalInt(body.paymentTermsDays, current?.payment_terms_days ?? null, "Ödeme vadesi (gün)", 730),
     applyStampTax: flag(body.applyStampTax, current?.apply_stamp_tax ?? 0),
     applyWithholding: flag(body.applyWithholding, current?.apply_withholding ?? 0),
   };
+}
+
+/** Alt yüklenici sözleşmesinin bağlandığı ana sözleşme aynı firmanın ve işverenden alınan bir iş olmalıdır. */
+async function assertParent(orgId: string, parentId: string | null, selfId: string | null) {
+  if (!parentId) return;
+  const parent = parentId === selfId ? null : await loadContract(orgId, parentId);
+  if (!parent || parent.party_role === "odeyen") throw new HakedisValidationError("Bağlanacak ana sözleşme bulunamadı veya işverenden alınan bir iş değil.", 409);
 }
 
 export async function GET(request: Request) {
@@ -86,21 +111,35 @@ export async function GET(request: Request) {
   const access = await getMemberAccess(user, context.organization);
   const db = getDb();
   const orgId = context.organization.id;
-  const contractIdFilter = new URL(request.url).searchParams.get("contractId")?.trim() || null;
+  const params = new URL(request.url).searchParams;
+  const contractIdFilter = params.get("contractId")?.trim() || null;
+  // Liste ekranı pozları istemez; binlerce poz yalnız açılan sözleşmede okunur.
+  const summary = params.get("summary") === "1";
+  if (params.get("library") !== null) {
+    const like = `%${params.get("library")!.trim().slice(0, 80).replace(/[%_\\]/g, "\\$&")}%`;
+    const rows = await db.prepare("SELECT * FROM hakedis_library WHERE organization_id = ? AND (poz_no LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR section LIKE ? ESCAPE '\\') ORDER BY section, poz_no LIMIT 200").bind(orgId, like, like, like).all();
+    return NextResponse.json({ library: rows.results }, { headers: noStore });
+  }
 
   const [contractsRes, boqRes, reportsRes, branding] = await Promise.all([
     db
-      .prepare("SELECT * FROM hakedis_contracts WHERE organization_id = ? ORDER BY created_at DESC")
+      .prepare(`SELECT c.*,
+          (SELECT COALESCE(SUM(k.amount_cents), 0) FROM hakedis_changes k WHERE k.contract_id = c.id AND k.organization_id = c.organization_id AND k.status = 'onaylandi') AS changes_cents,
+          (SELECT COUNT(*) FROM hakedis_changes k WHERE k.contract_id = c.id AND k.status = 'bekliyor') AS pending_changes,
+          (SELECT COUNT(*) FROM hakedis_boq_items b WHERE b.contract_id = c.id) AS boq_count
+        FROM hakedis_contracts c WHERE c.organization_id = ? ORDER BY c.created_at DESC`)
       .bind(orgId)
       .all<HakedisContract>(),
     contractIdFilter
       ? db
           .prepare(
-            "SELECT * FROM hakedis_boq_items WHERE organization_id = ? AND contract_id = ? ORDER BY sort_order ASC, poz_no ASC",
+            `SELECT hakedis_boq_items.*, EXISTS (SELECT 1 FROM hakedis_measurements m JOIN hakedis_reports r ON r.id = m.report_id WHERE m.boq_item_id = hakedis_boq_items.id AND r.status IN ('onay_bekliyor', 'onaylandi') AND m.cumulative_qty_milli <> 0) AS locked,
+              (SELECT COALESCE(SUM(m.current_qty_milli), 0) FROM hakedis_measurements m JOIN hakedis_reports r ON r.id = m.report_id WHERE m.boq_item_id = hakedis_boq_items.id AND r.status = 'onaylandi') AS approved_qty_milli
+            FROM hakedis_boq_items WHERE organization_id = ? AND contract_id = ? ORDER BY sort_order ASC, poz_no ASC`,
           )
           .bind(orgId, contractIdFilter)
           .all<HakedisBoqItem>()
-      : db
+      : summary ? Promise.resolve({ results: [] as HakedisBoqItem[] }) : db
           .prepare("SELECT * FROM hakedis_boq_items WHERE organization_id = ? ORDER BY contract_id, sort_order ASC, poz_no ASC")
           .bind(orgId)
           .all<HakedisBoqItem>(),
@@ -132,6 +171,7 @@ export async function GET(request: Request) {
     getOrganizationBranding(orgId, context.organization.name),
   ]);
 
+  contractsRes.results = contractsRes.results.map(withEffectiveAmount);
   const contractMap = new Map(contractsRes.results.map((c) => [c.id, c]));
   const reportIds = reportsRes.results.map((r) => r.id);
 
@@ -157,17 +197,20 @@ export async function GET(request: Request) {
     const prevCents = Number(sums?.prev_cents ?? 0);
     const currCents = Number(sums?.current_cents ?? 0);
     const totals = calculateHakedis({
-      contractAmountCents: Number(contract?.contract_amount_cents ?? 0),
+      contractAmountCents: contract ? reportContractAmount(contract, report) : 0,
       prevCumulativeCents: prevCents,
+      // Eksi dönem (ihzarat mahsubu, kesin hak ediş düzeltmesi) eksi miktarla gösterilir.
       lines: [
         {
           boqItemId: "_summary",
-          prevQtyMilli: 0,
-          currentQtyMilli: 1000,
-          unitPriceCents: currCents,
+          prevQtyMilli: 1000,
+          currentQtyMilli: currCents < 0 ? -1000 : 1000,
+          unitPriceCents: Math.abs(currCents),
           prevAmountCentsOverride: prevCents,
+          allowNegative: true,
         },
       ],
+      extraDeductionsCents: Number(report.extra_deductions_cents ?? 0),
       priceDiffCents: Number(report.price_diff_cents),
       advanceDeductionCents: Number(report.advance_deduction_cents),
       retentionBps: Number(report.retention_bps),
@@ -180,10 +223,29 @@ export async function GET(request: Request) {
     return { ...report, totals };
   });
 
+  const [templates, views, deductionTypes, balances, deductionTotals, activity, changes, overruns] = await Promise.all([
+    db.prepare("SELECT id, name, kind, mapping_json FROM hakedis_import_templates WHERE organization_id = ? ORDER BY name").bind(orgId).all(),
+    db.prepare("SELECT id, name, filter_json FROM hakedis_views WHERE organization_id = ? AND user_id = ? ORDER BY name").bind(orgId, user.id).all(),
+    db.prepare("SELECT id, name, category, rate_mpct FROM hakedis_deduction_types WHERE organization_id = ? ORDER BY name").bind(orgId).all(),
+    // Gecikme ve kalan tutar: alacaklı sözleşmede alacak, ödeyen sözleşmede borç kaydından.
+    db.prepare(`SELECT 'alacak' AS side, contract_id, source_id, currency, amount_cents, paid_cents, due_date FROM receivables WHERE organization_id = ? AND contract_id IS NOT NULL
+      UNION ALL SELECT 'borc', contract_id, source_id, currency, amount_cents, paid_cents, due_date FROM hakedis_payables WHERE organization_id = ?`).bind(orgId, orgId).all(),
+    db.prepare(`SELECT d.name, d.category, c.currency, c.party_role, SUM(d.amount_cents) AS cents FROM hakedis_deductions d JOIN hakedis_reports r ON r.id = d.report_id JOIN hakedis_contracts c ON c.id = r.contract_id
+      WHERE d.organization_id = ? AND r.status = 'onaylandi' GROUP BY d.name, d.category, c.currency, c.party_role`).bind(orgId).all(),
+    contractIdFilter ? contractActivity(orgId, contractIdFilter) : null,
+    contractIdFilter ? listChanges(orgId, contractIdFilter) : [],
+    // Poz bazında aşım: onaylı toplam miktarı sözleşme miktarını geçen pozlar.
+    db.prepare(`SELECT b.id, b.contract_id, b.poz_no, b.description, b.unit, b.contract_qty_milli, SUM(m.current_qty_milli) AS done_milli FROM hakedis_boq_items b
+      JOIN hakedis_measurements m ON m.boq_item_id = b.id JOIN hakedis_reports r ON r.id = m.report_id AND r.status = 'onaylandi'
+      WHERE b.organization_id = ? GROUP BY b.id HAVING done_milli > b.contract_qty_milli ORDER BY (done_milli * 1.0 / MAX(1, b.contract_qty_milli)) DESC LIMIT 20`).bind(orgId).all(),
+  ]);
+
   return NextResponse.json(
     {
+      templates: templates.results, views: views.results, deductionTypes: deductionTypes.results, balances: balances.results, deductionTotals: deductionTotals.results,
+      activity, changes, pozOverruns: overruns.results, today: todayTr(),
       organization: context.organization,
-      user: { id: user.id, fullName: user.full_name },
+      user: { id: user.id, fullName: user.full_name, canDecide: ["owner", "company_admin", "ceo", "finance"].includes(access.profile) },
       branding,
       contracts: contractsRes.results,
       boqItems: boqRes.results,
@@ -226,6 +288,10 @@ export async function POST(request: Request) {
   const action = cleanStr(body.action || "create_contract", 40);
 
   try {
+    const access = await getMemberAccess(user, context.organization);
+    const handled = await hakedisCenterAction(action, body, { orgId, userId: user.id, fullName: user.full_name, profile: access.profile });
+    if (handled) return NextResponse.json(handled, { status: 200, headers: noStore });
+
     if (action === "create_contract") {
       const contractNo = cleanStr(body.contractNo ?? body.contract_no, 80);
       const title = cleanStr(body.title, 200);
@@ -246,6 +312,8 @@ export async function POST(request: Request) {
       const rawContractDate = cleanOptional(body.contractDate ?? body.contract_date, 20);
       const contractDate = rawContractDate ? assertDate(rawContractDate, "Sözleşme tarihi") : null;
       const terms = contractTerms(body, null);
+      if (terms.partyRole === "odeyen" && !contractorName) throw new HakedisValidationError("Ödeme yapılacak alt yüklenici veya tedarikçinin unvanını yazın.");
+      await assertParent(orgId, terms.parentContractId, null);
       const projectId = cleanOptional(body.projectId ?? body.project_id, 80);
       const currency = assertCurrency(body.currency ?? "TRY");
       const defaultVatRate = assertVatRate(body.defaultVatRate ?? body.default_vat_rate ?? 20);
@@ -264,28 +332,15 @@ export async function POST(request: Request) {
       const contractId = createId("hkc");
 
       const parsedItems = rawItems.map((item, idx) => {
-        const pozNo = cleanStr(item.pozNo ?? item.poz_no, 60);
-        const description = cleanStr(item.description, 240);
-        if (!pozNo || !description) {
-          throw new HakedisValidationError(`Keşif satırı #${idx + 1} için poz no ve tanım zorunludur.`);
-        }
-        const unit = assertUnit(item.unit ?? "adet");
-        const contractQtyMilli = assertInt(item.contractQtyMilli ?? item.contract_qty_milli ?? 0, "Sözleşme miktarı", { min: 0, max: MAX_QTY_MILLI });
-        const unitPriceCents = assertInt(item.unitPriceCents ?? item.unit_price_cents ?? 0, "Birim fiyat", { min: 0 });
-        computeLineAmountCents(contractQtyMilli, unitPriceCents);
-        return {
-          id: createId("hkb"),
-          pozNo,
-          description,
-          unit,
-          contractQtyMilli,
-          unitPriceCents,
-          sortOrder: idx + 1,
-        };
+        const values = readBoqValues({
+          pozNo: item.pozNo ?? item.poz_no, description: item.description, unit: item.unit, section: item.section, lineKind: item.lineKind ?? item.line_kind,
+          contractQtyMilli: item.contractQtyMilli ?? item.contract_qty_milli, unitPriceCents: item.unitPriceCents ?? item.unit_price_cents,
+        }, `Keşif satırı #${idx + 1}`);
+        return { ...values, id: createId("hkb"), sortOrder: idx + 1 };
       });
 
       const computedAmount = parsedItems.reduce(
-        (sum, item) => sum + computeLineAmountCents(item.contractQtyMilli, item.unitPriceCents),
+        (sum, item) => sum + boqAmountCents({ ...item }),
         0,
       );
       const explicitAmount = body.contractAmountCents ?? body.contract_amount_cents;
@@ -300,8 +355,9 @@ export async function POST(request: Request) {
             `INSERT INTO hakedis_contracts
              (id, organization_id, project_id, contract_no, title, employer_name, employer_tax_no, contractor_name,
               contract_date, contract_amount_cents, currency, default_vat_rate, default_tevkifat_num, default_retention_bps,
-              employer_type, contract_kind, advance_total_cents, payment_terms_days, apply_stamp_tax, apply_withholding, status, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?)`,
+              employer_type, contract_kind, advance_total_cents, payment_terms_days, apply_stamp_tax, apply_withholding,
+              contract_type, party_role, contractor_tax_no, parent_contract_id, end_date, status, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'aktif', ?)`,
           )
           .bind(
             contractId,
@@ -319,25 +375,28 @@ export async function POST(request: Request) {
             defaultTevkifatNum,
             defaultRetentionBps,
             terms.employerType, terms.contractKind, terms.advanceTotalCents, terms.paymentTermsDays, terms.applyStampTax, terms.applyWithholding,
+            terms.contractType, terms.partyRole, terms.contractorTaxNo, terms.parentContractId, terms.endDate,
             user.id,
           ),
         ...parsedItems.map((item) =>
           db
             .prepare(
               `INSERT INTO hakedis_boq_items
-               (id, organization_id, contract_id, poz_no, description, unit, contract_qty_milli, unit_price_cents, sort_order)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               (id, organization_id, contract_id, poz_no, description, unit, contract_qty_milli, unit_price_cents, sort_order, section, line_kind)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             )
             .bind(
               item.id,
               orgId,
               contractId,
-              item.pozNo,
+              item.poz_no,
               item.description,
               item.unit,
-              item.contractQtyMilli,
-              item.unitPriceCents,
+              item.contract_qty_milli,
+              item.unit_price_cents,
               item.sortOrder,
+              item.section,
+              item.line_kind,
             ),
         ),
         auditStatement(
@@ -362,14 +421,10 @@ export async function POST(request: Request) {
         .first<{ id: string }>();
       if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
 
-      const pozNo = cleanStr(body.pozNo ?? body.poz_no, 60);
-      const description = cleanStr(body.description, 240);
-      if (!pozNo || !description) throw new HakedisValidationError("Poz numarası ve iş kalemi tanımı zorunludur.");
-
-      const unit = assertUnit(body.unit ?? "adet");
-      const contractQtyMilli = assertInt(body.contractQtyMilli ?? body.contract_qty_milli ?? 0, "Sözleşme miktarı", { min: 0, max: MAX_QTY_MILLI });
-      const unitPriceCents = assertInt(body.unitPriceCents ?? body.unit_price_cents ?? 0, "Birim fiyat", { min: 0 });
-      computeLineAmountCents(contractQtyMilli, unitPriceCents);
+      const item = readBoqValues({
+        pozNo: body.pozNo ?? body.poz_no, description: body.description, unit: body.unit, section: body.section, lineKind: body.lineKind,
+        contractQtyMilli: body.contractQtyMilli ?? body.contract_qty_milli, unitPriceCents: body.unitPriceCents ?? body.unit_price_cents,
+      }, "Poz");
       const maxOrder = await db
         .prepare("SELECT COALESCE(MAX(sort_order), 0) AS max_order FROM hakedis_boq_items WHERE organization_id = ? AND contract_id = ?")
         .bind(orgId, contractId)
@@ -380,16 +435,17 @@ export async function POST(request: Request) {
         db
           .prepare(
             `INSERT INTO hakedis_boq_items
-             (id, organization_id, contract_id, poz_no, description, unit, contract_qty_milli, unit_price_cents, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, organization_id, contract_id, poz_no, description, unit, contract_qty_milli, unit_price_cents, sort_order, section, line_kind)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .bind(itemId, orgId, contractId, pozNo, description, unit, contractQtyMilli, unitPriceCents, Number(maxOrder?.max_order ?? 0) + 1),
+          .bind(itemId, orgId, contractId, item.poz_no, item.description, item.unit, item.contract_qty_milli, item.unit_price_cents, Number(maxOrder?.max_order ?? 0) + 1, item.section, item.line_kind),
+        db.prepare("UPDATE hakedis_contracts SET boq_version = boq_version + 1 WHERE id = ? AND organization_id = ?").bind(contractId, orgId),
         auditStatement(
           user.id,
           "create",
           "hakedis_boq_item",
           itemId,
-          `Keşif pozu eklendi: ${pozNo} · ${description}`,
+          `Keşif pozu eklendi: ${item.poz_no} · ${item.description}`,
           orgId,
         ),
       ]);
@@ -405,6 +461,7 @@ export async function POST(request: Request) {
         WHERE m.boq_item_id = hakedis_boq_items.id AND r.status IN ('onay_bekliyor', 'onaylandi') AND m.cumulative_qty_milli > 0)`;
       const locked = () => new HakedisValidationError("Bu poz onaydaki veya onaylanmış bir hak edişte kullanılmış; değiştirilemez ve silinemez. İlave iş için yeni poz ekleyin.", 409);
       // Fiyatı değiştiren kişi, etkilenen taslakların düzenleyeni sayılır ve onları onaylayamaz.
+      const bump = db.prepare("UPDATE hakedis_contracts SET boq_version = boq_version + 1 WHERE id = ? AND organization_id = ?").bind(item.contract_id, orgId);
       const editors = db.prepare(`INSERT INTO hakedis_report_editors (report_id, organization_id, user_id)
         SELECT r.id, r.organization_id, ? FROM hakedis_reports r WHERE changes() > 0 AND r.organization_id = ? AND r.contract_id = ? AND r.status IN ('taslak', 'reddedildi')
         ON CONFLICT(report_id, user_id) DO UPDATE SET last_edited_at = CURRENT_TIMESTAMP`).bind(user.id, orgId, item.contract_id);
@@ -413,23 +470,19 @@ export async function POST(request: Request) {
           db.prepare(`DELETE FROM hakedis_boq_items WHERE id = ? AND organization_id = ? AND NOT ${inUse} RETURNING id`).bind(itemId, orgId),
           auditStatement(user.id, "delete", "hakedis_boq_item", itemId, `Keşif pozu silindi: ${item.poz_no} · ${item.description}`, orgId, true),
           editors,
+          bump,
         ]);
         if (!results[0].results?.length) throw locked();
         return NextResponse.json({ ok: true }, { headers: noStore });
       }
-      const pozNo = cleanStr(body.pozNo ?? item.poz_no, 60);
-      const description = cleanStr(body.description ?? item.description, 240);
-      if (!pozNo || !description) throw new HakedisValidationError("Poz numarası ve iş kalemi tanımı zorunludur.");
-      const unit = assertUnit(body.unit ?? item.unit);
-      const contractQtyMilli = assertInt(body.contractQtyMilli ?? item.contract_qty_milli, "Sözleşme miktarı", { min: 0, max: MAX_QTY_MILLI });
-      const unitPriceCents = assertInt(body.unitPriceCents ?? item.unit_price_cents, "Birim fiyat", { min: 0 });
-      computeLineAmountCents(contractQtyMilli, unitPriceCents);
+      const next = readBoqValues(body, "Poz", { ...item, section: item.section ?? "", line_kind: item.line_kind ?? "birim" });
       const results = await db.batch([
-        db.prepare(`UPDATE hakedis_boq_items SET poz_no = ?, description = ?, unit = ?, contract_qty_milli = ?, unit_price_cents = ?
-          WHERE id = ? AND organization_id = ? AND NOT ${inUse} RETURNING id`).bind(pozNo, description, unit, contractQtyMilli, unitPriceCents, itemId, orgId),
+        db.prepare(`UPDATE hakedis_boq_items SET poz_no = ?, description = ?, unit = ?, contract_qty_milli = ?, unit_price_cents = ?, section = ?, line_kind = ?
+          WHERE id = ? AND organization_id = ? AND NOT ${inUse} RETURNING id`).bind(next.poz_no, next.description, next.unit, next.contract_qty_milli, next.unit_price_cents, next.section, next.line_kind, itemId, orgId),
         auditStatement(user.id, "update", "hakedis_boq_item", itemId,
-          `Keşif pozu değişti: ${item.poz_no} → ${pozNo}; miktar ${formatMilli(item.contract_qty_milli)} → ${formatMilli(contractQtyMilli)}; birim fiyat ${formatCents(item.unit_price_cents)} → ${formatCents(unitPriceCents)}.`, orgId, true),
+          `Keşif pozu değişti: ${item.poz_no} → ${next.poz_no}; miktar ${formatMilli(item.contract_qty_milli)} → ${formatMilli(next.contract_qty_milli)}; birim fiyat ${formatCents(item.unit_price_cents)} → ${formatCents(next.unit_price_cents)}.`, orgId, true),
         editors,
+        bump,
       ]);
       if (!results[0].results?.length) throw locked();
       return NextResponse.json({ ok: true }, { headers: noStore });
@@ -437,14 +490,24 @@ export async function POST(request: Request) {
 
     if (action === "update_contract") {
       const contractId = cleanStr(body.contractId, 80);
-      const contract = await db.prepare("SELECT * FROM hakedis_contracts WHERE id = ? AND organization_id = ?").bind(contractId, orgId).first<HakedisContract>();
+      const contract = await loadContract(orgId, contractId);
       if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
       const terms = contractTerms(body, contract);
       const used = await approvedDeductions(orgId, contractId);
       if (terms.advanceTotalCents !== null && terms.advanceTotalCents < used.advanceCents) {
         throw new HakedisValidationError(`Avans tutarı, onaylı dönemlerde mahsup edilen ${formatCents(used.advanceCents, contract.currency)} tutarının altına inemez.`, 409);
       }
+      const contractorName = body.contractorName === undefined ? contract.contractor_name : cleanOptional(body.contractorName, 180);
+      if (terms.partyRole === "odeyen" && !contractorName) throw new HakedisValidationError("Ödeme yapılacak alt yüklenici veya tedarikçinin unvanını yazın.");
+      if (terms.partyRole !== (contract.party_role ?? "alacakli") && await db.prepare("SELECT 1 AS ok FROM hakedis_reports WHERE organization_id = ? AND contract_id = ? LIMIT 1").bind(orgId, contractId).first()) {
+        throw new HakedisValidationError("Hak ediş açılmış sözleşmede alacaklı/ödeyen taraf değiştirilemez.", 409);
+      }
+      await assertParent(orgId, terms.parentContractId, contractId);
+      const status = body.status === undefined ? contract.status : CONTRACT_STATUSES.find((value) => value === body.status);
+      if (!status) throw new HakedisValidationError("Sözleşme durumu geçersiz.");
       await db.batch([
+        db.prepare("UPDATE hakedis_contracts SET contract_type = ?, party_role = ?, contractor_name = ?, contractor_tax_no = ?, parent_contract_id = ?, end_date = ?, status = ? WHERE id = ? AND organization_id = ?")
+          .bind(terms.contractType, terms.partyRole, contractorName, terms.contractorTaxNo, terms.parentContractId, terms.endDate, status, contractId, orgId),
         db.prepare(`UPDATE hakedis_contracts SET employer_type = ?, contract_kind = ?, advance_total_cents = ?, payment_terms_days = ?,
           apply_stamp_tax = ?, apply_withholding = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND organization_id = ?`)
           .bind(terms.employerType, terms.contractKind, terms.advanceTotalCents, terms.paymentTermsDays, terms.applyStampTax, terms.applyWithholding, contractId, orgId),
@@ -455,20 +518,21 @@ export async function POST(request: Request) {
 
     if (action === "release_retention") {
       const contractId = cleanStr(body.contractId, 80);
-      const contract = await db.prepare("SELECT * FROM hakedis_contracts WHERE id = ? AND organization_id = ?").bind(contractId, orgId).first<HakedisContract>();
+      const contract = await loadContract(orgId, contractId);
       if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
       const amount = assertInt(body.amountCents, "İade tutarı", { min: 1 });
       const dueDate = body.dueDate ? assertDate(body.dueDate, "Vade") : null;
       const note = cleanStr(body.note, 200);
       if (!isMeaningfulNote(note)) throw new HakedisValidationError("Teminat iadesinin dayanağını en az 10 karakterle yazın (ör. geçici kabul tutanağı tarihi).");
       const held = (await approvedDeductions(orgId, contractId)).retentionCents;
-      const id = createId("rcv");
+      const payer = isPayer(contract), ledger = payer ? "hakedis_payables" : "receivables";
+      const id = createId(payer ? "hkp" : "rcv");
       const results = await db.batch([
-        db.prepare(`INSERT INTO receivables (id, organization_id, source_type, source_id, contract_id, debtor_name, description, currency, amount_cents, due_date, created_by)
+        db.prepare(`INSERT INTO ${ledger} (id, organization_id, source_type, source_id, contract_id, ${payer ? "creditor_name" : "debtor_name"}, description, currency, amount_cents, due_date, created_by)
           SELECT ?, ?, 'hakedis_teminat', ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE (SELECT COALESCE(SUM(amount_cents), 0) FROM receivables WHERE organization_id = ? AND contract_id = ? AND source_type = 'hakedis_teminat') + ? <= ? RETURNING id`)
-          .bind(id, orgId, id, contractId, contract.employer_name, `${contract.contract_no} · Teminat iadesi: ${safeNote(note)}`, contract.currency, amount, dueDate, user.id, orgId, contractId, amount, held),
-        auditStatement(user.id, "create", "receivable", id, `${contract.contract_no} teminat iadesi alacağı: ${formatCents(amount, contract.currency)}. ${safeNote(note)}`, orgId, true),
+          WHERE (SELECT COALESCE(SUM(amount_cents), 0) FROM ${ledger} WHERE organization_id = ? AND contract_id = ? AND source_type = 'hakedis_teminat') + ? <= ? RETURNING id`)
+          .bind(id, orgId, id, contractId, counterparty(contract), `${contract.contract_no} · Teminat iadesi: ${safeNote(note)}`, contract.currency, amount, dueDate, user.id, orgId, contractId, amount, held),
+        auditStatement(user.id, "create", payer ? "hakedis_payable" : "receivable", id, `${contract.contract_no} teminat iadesi ${payer ? "borcu" : "alacağı"}: ${formatCents(amount, contract.currency)}. ${safeNote(note)}`, orgId, true),
       ]);
       if (!results[0].results?.length) throw new HakedisValidationError("İade tutarı, kesilen teminat bakiyesini aşamaz.", 409);
       return NextResponse.json({ ok: true, id }, { status: 201, headers: noStore });
@@ -499,10 +563,7 @@ export async function POST(request: Request) {
 
     if (action === "create_report") {
       const contractId = cleanStr(body.contractId ?? body.contract_id, 80);
-      const contract = await db
-        .prepare("SELECT * FROM hakedis_contracts WHERE id = ? AND organization_id = ?")
-        .bind(contractId, orgId)
-        .first<HakedisContract>();
+      const contract = await loadContract(orgId, contractId);
       if (!contract) throw new HakedisValidationError("Sözleşme bulunamadı.", 404);
       if (contract.status !== "aktif") throw new HakedisValidationError("Yalnız aktif sözleşmeye hak ediş açılabilir.", 409);
       const { periodStart, periodEnd } = assertPeriod(body.periodStart ?? body.period_start, body.periodEnd ?? body.period_end);
@@ -517,6 +578,7 @@ export async function POST(request: Request) {
       let hakedisNo = 1;
       while (usedNos.has(hakedisNo)) hakedisNo += 1;
 
+      const reportKind = await resolveReportKind(orgId, contractId, body.reportKind ?? "ara");
       const vatRate = assertVatRate(body.vatRate ?? body.vat_rate ?? contract.default_vat_rate);
       const tevkifatNum = assertTevkifatNum(body.tevkifatNum ?? body.tevkifat_num ?? contract.default_tevkifat_num);
       const retentionBps = assertRetentionBps(body.retentionBps ?? body.retention_bps ?? contract.default_retention_bps);
@@ -541,7 +603,7 @@ export async function POST(request: Request) {
         const boqItemId = cleanStr(row.boqItemId ?? row.boq_item_id, 80);
         if (!boqItemId) continue;
         inputMap.set(boqItemId, {
-          currentQtyMilli: assertInt(row.currentQtyMilli ?? row.current_qty_milli ?? 0, "Bu dönem miktarı", { min: 0, max: MAX_QTY_MILLI }),
+          currentQtyMilli: assertInt(row.currentQtyMilli ?? row.current_qty_milli ?? 0, "Bu dönem miktarı", { min: -MAX_QTY_MILLI, max: MAX_QTY_MILLI }),
           note: cleanOptional(row.note, 300),
         });
       }
@@ -561,6 +623,8 @@ export async function POST(request: Request) {
           const entered = inputMap.get(item.id);
           return {
             boqItemId: item.id,
+            lineKind: item.line_kind,
+            allowNegative: reportKind === "kesin" || item.line_kind === "ihzarat",
             prevQtyMilli: prev?.qtyMilli ?? 0,
             prevAmountCentsOverride: prev?.amountCents ?? 0,
             currentQtyMilli: entered?.currentQtyMilli ?? 0,
@@ -598,8 +662,8 @@ export async function POST(request: Request) {
             `INSERT INTO hakedis_reports
              (id, organization_id, contract_id, hakedis_no, period_start, period_end, status,
               price_diff_cents, advance_deduction_cents, retention_bps, penalty_deduction_cents,
-              vat_rate, tevkifat_num, notes, stamp_rate_mpct, withholding_rate_mpct, tax_source, overrun_reason, prepared_by)
-             VALUES (?, ?, ?, ?, ?, ?, 'taslak', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              vat_rate, tevkifat_num, notes, stamp_rate_mpct, withholding_rate_mpct, tax_source, overrun_reason, report_kind, prepared_by)
+             VALUES (?, ?, ?, ?, ?, ?, 'taslak', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .bind(
             reportId,
@@ -619,31 +683,10 @@ export async function POST(request: Request) {
             withholdingRateMpct,
             await taxSourceText(orgId, periodEnd, stampRateMpct, withholdingRateMpct),
             overruns.length ? overrunReason : null,
+            reportKind,
             user.id,
           ),
-        ...calc.lines.map((line) =>
-          db
-            .prepare(
-              `INSERT INTO hakedis_measurements
-               (id, organization_id, report_id, boq_item_id, prev_qty_milli, current_qty_milli, cumulative_qty_milli,
-                unit_price_cents, prev_amount_cents, current_amount_cents, cumulative_amount_cents, note)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .bind(
-              createId("hkm"),
-              orgId,
-              reportId,
-              line.boqItemId,
-              line.prevQtyMilli,
-              line.currentQtyMilli,
-              line.cumulativeQtyMilli,
-              line.unitPriceCents,
-              line.prevAmountCents,
-              line.currentAmountCents,
-              line.cumulativeAmountCents,
-              inputMap.get(line.boqItemId)?.note ?? null,
-            ),
-        ),
+        ...measurementStatements(orgId, reportId, calc.lines.map((line) => ({ ...line, note: inputMap.get(line.boqItemId)?.note ?? null }))),
         auditStatement(
           user.id,
           "create",
