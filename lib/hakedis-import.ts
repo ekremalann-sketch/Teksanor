@@ -25,7 +25,7 @@ const PATTERNS: Array<[Field, RegExp]> = [
   ["weight", /pursantaj|agirlik|^(oran|yuzde|%)$|imalat orani/], ["prevQty", /^(onceki|evvelki|gecen)\b(?!.*tutar)/], ["cumQty", /(kumulatif|toplam|genel)\b.*(miktar|metraj)|^kumulatif$/],
   ["currentQty", /(bu (donem|ay|hakedis|hak edis)|donem|gerceklesen|yapilan|imalat)\b.*(miktar|metraj)|^bu (donem|ay|hakedis)$|^metraj$|ilerleme/], ["unitPrice", /(birim|b)\s?(fiyat|f)\w*|^fiyat/],
   ["amount", /tutar|bedel|^toplam$/], ["qty", /miktar|^mik|kesif metraj|sozlesme metraj/], ["unit", /^(birim|birimi|olcu birimi|br|olcu)$/],
-  ["pozNo", /poz|kalem no|^(is )?(kod|kodu)$|^no$|imalat no/], ["section", /bolum|is grubu|^grup|kisim|kategori|ana grup/], ["note", /^not|mahal|aciklama notu/], ["description", /tanim|aciklama|is kalemi|imalatin (adi|cinsi)|^isin adi|^cinsi|^adi$|yapilacak is|^imalat$|hizmetin adi|malzeme(nin)? adi/],
+  ["pozNo", /poz|kalem no|^(is )?(kod|kodu)$|^no$|imalat no/], ["section", /bolum|is grubu|^grup|kisim|kategori|ana grup/], ["note", /mahal|aciklama notu|^not/], ["description", /tanim|aciklama|is kalemi|imalatin (adi|cinsi)|^isin adi|^cinsi|^adi$|yapilacak is|^imalat$|hizmetin adi|malzeme(nin)? adi/],
 ];
 const fieldOf = (label: string, allowed: Field[]) => (label && label.length < 60 ? PATTERNS.find(([field, pattern]) => allowed.includes(field) && pattern.test(label))?.[0] : undefined);
 
