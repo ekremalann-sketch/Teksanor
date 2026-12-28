@@ -32,7 +32,7 @@ export function HakedisDocument({ bundle, api, visible, selected, organizationNa
   ];
   return <article className={`hk-print-sheet ${visible ? "" : "hk-print-only"}`}>
     <header className="hk-antet"><div>{branding.logo_data_url ? <img className="hk-antet-logo" src={branding.logo_data_url} alt={company || "Firma logosu"} /> : <strong>{company}</strong>}</div>
-      <div className="hk-antet-info"><strong>{company}</strong>{(branding.tax_office || branding.tax_number) && <div>V.D.: {branding.tax_office || "—"} · VKN: {branding.tax_number || "—"}</div>}{branding.address && <div>{branding.address}</div>}{!payer && (branding.bank_name || branding.iban) && <div>{branding.bank_name ? `${branding.bank_name} · ` : ""}{formatIbanDisplay(branding.iban)}</div>}</div></header>
+      <div className="hk-antet-info">{branding.logo_data_url && <strong>{company}</strong>}{(branding.tax_office || branding.tax_number) && <div>V.D.: {branding.tax_office || "—"} · VKN: {branding.tax_number || "—"}</div>}{branding.address && <div>{branding.address}</div>}{!payer && (branding.bank_name || branding.iban) && <div>{branding.bank_name ? `${branding.bank_name} · ` : ""}{formatIbanDisplay(branding.iban)}</div>}</div></header>
     <div className="hk-doc-banner">{info.document} — NO: {report.hakedis_no} ({REPORT_KIND_LABELS[report.report_kind ?? "ara"].toLocaleUpperCase("tr-TR")})</div>
     {draft && <p className="hk-doc-draft">Bu belge {hakedisStatusLabel(report.status).toLocaleLowerCase("tr-TR")} durumundadır; onaylı hak ediş yerine geçmez.</p>}
     <section className="hk-meta-grid">{([

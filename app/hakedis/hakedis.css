@@ -869,7 +869,7 @@
 }
 .hk-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
   gap: var(--ui-space-3);
 }
 .hk-stats > * {
@@ -1104,6 +1104,7 @@
   border-radius: 7px;
   background: var(--ui-paper);
 }
+.hk-page .hk-filterbar .hk-search input:not([type="checkbox"]),
 .hk-page .hk-search input {
   flex: 1;
   min-width: 0;
@@ -1254,7 +1255,6 @@
 }
 .hk-page .hk-grid :is(input:not([type="checkbox"]), select) {
   width: 100%;
-  min-width: 0;
   min-height: 36px;
   padding: 4px 7px;
   border: 1px solid transparent;
@@ -1271,18 +1271,18 @@
   border-color: var(--ui-action);
   outline: 2px solid color-mix(in srgb, var(--ui-action) 35%, transparent);
 }
-.hk-page .hk-grid input.cell-input {
-  min-width: 92px;
+.hk-page .hk-grid input.cell-input:not([type="checkbox"]) {
+  width: 104px;
   text-align: right;
 }
-.hk-page .hk-grid .w-poz {
-  min-width: 104px;
+.hk-page .hk-grid input.w-poz:not([type="checkbox"]) {
+  min-width: 8.8em;
 }
-.hk-page .hk-grid .w-text {
-  min-width: 190px;
+.hk-page .hk-grid input.w-text:not([type="checkbox"]) {
+  min-width: 200px;
 }
-.hk-page .hk-grid .w-sec {
-  min-width: 110px;
+.hk-page .hk-grid input.w-sec:not([type="checkbox"]) {
+  min-width: 120px;
 }
 .hk-page .hk-table input[type="checkbox"] {
   width: 20px;
@@ -1560,4 +1560,43 @@
   .hk-print-sheet thead {
     display: table-header-group;
   }
+}
+
+/* İş kalemi sütunu dar kalıp metni kelime kelime bölmesin. */
+.hk-sheet .hk-table:not(.hk-grid) td:nth-child(5) {
+  min-width: 210px;
+}
+.hk-sheet[aria-label="Dönem miktarları"] tbody td:nth-child(2) {
+  min-width: 140px;
+}
+.hk-page .hk-sheet[aria-label="Dönem miktarları"] input:not([type="checkbox"]) {
+  width: 84px;
+}
+.part-yesil .hk-table :is(th, td):nth-child(2) {
+  width: 30%;
+}
+.hk-part .hk-table th {
+  white-space: normal;
+}
+.hk-grid select {
+  min-width: 88px;
+}
+.hk-grid td:first-child select {
+  min-width: 190px;
+}
+.hk-page .hk-grid input[type="date"] {
+  min-width: 132px;
+}
+
+/* Geniş tabloda poz numarası yana kaydırınca da görünür. */
+.hk-sheet[aria-label="Poz tablosu"] :is(thead th, tbody td):nth-child(2) {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.hk-sheet[aria-label="Poz tablosu"] tbody td:nth-child(2) {
+  background: var(--ui-surface);
+}
+.hk-sheet[aria-label="Poz tablosu"] thead th:nth-child(2) {
+  z-index: 3;
 }

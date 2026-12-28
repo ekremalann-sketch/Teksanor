@@ -74,7 +74,7 @@ export function BoqEditor({ contract, items, info, canEdit, busy, run, fetcher, 
     {(items.length > 0 || fresh.length > 0) && <div className="hk-filterbar">
       <label className="hk-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label="Pozlarda ara" placeholder="Poz no veya açıklama" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       {sections.length > 0 && <select aria-label="Bölüm" value={section} onChange={(event) => setSection(event.target.value)}><option value="">Bütün bölümler</option>{sections.map((name) => <option key={name}>{name}</option>)}</select>}
-      <span className="hk-muted">{shown.length} / {items.length} poz</span></div>}
+      <span className="hk-muted">{shown.length} / {items.length} poz · toplam {formatCents(total, currency)}</span></div>}
     {picked.length > 0 && <div className="hk-bulk"><b>{picked.length} poz seçili</b>
       {isEditable && <><input aria-label="Bölüm adı" list="hk-sections" placeholder="Bölüm adı" value={bulkSection} onChange={(event) => setBulkSection(event.target.value)} /><button type="button" className="hk-btn" disabled={busy} onClick={() => void bulk("section", bulkSection, "Bölüm yazıldı.")}>Bölümü yaz</button>
       <input aria-label="Fiyat değişimi yüzde" inputMode="decimal" placeholder="Fiyat % (ör. 10, -5)" value={bulkPct} onChange={(event) => setBulkPct(event.target.value)} /><button type="button" className="hk-btn" disabled={busy || !parseNumber(bulkPct, "rate")} onClick={() => void bulk("price", parseNumber(bulkPct, "rate"), "Fiyatlar güncellendi.")}>Fiyatı değiştir</button>

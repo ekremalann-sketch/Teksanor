@@ -130,7 +130,7 @@ export function buildImport(input: { rows: Cell[][]; headerRow: number; mapping:
     } else {
       const unit = blank(get("unit")) ? input.defaultUnit || (found ? (found.unit as HakedisUnit) : null) : readUnit(get("unit")!) ?? (input.defaultUnit || null);
       if (unit) item.unit = unit; else problems.push(blank(get("unit")) ? "Birim yok" : `Birim tanınmadı: “${text("unit", 20)}”`);
-      const qty = read("qty", 1000, "Miktar", MAX_QTY_MILLI), price = read("unitPrice", 100, "Birim fiyat", MAX_AMOUNT_CENTS), amount = read("amount", 100, "Tutar", MAX_AMOUNT_CENTS);
+      const qty = read("qty", 1000, "Miktar", MAX_QTY_MILLI), price = read("unitPrice", 100, "Birim fiyat", MAX_AMOUNT_CENTS), amount = /^#/.test(text("amount", 10)) && price !== null ? null : read("amount", 100, "Tutar", MAX_AMOUNT_CENTS); // Metin olarak yazılmış sayıda Excel tutarı #DEĞER! verir; miktar ve fiyat yeterlidir.
       item.lineKind = unit === "%" ? "goturu" : found?.line_kind === "ihzarat" ? "ihzarat" : "birim";
       if (item.lineKind === "goturu") { item.contractQtyMilli = FULL_PROGRESS_MILLI; item.unitPriceCents = amount ?? price ?? item.unitPriceCents; }
       else {
